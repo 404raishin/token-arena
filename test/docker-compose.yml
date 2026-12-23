@@ -1,0 +1,15 @@
+# Real Redis behind an Upstash-compatible REST proxy, for local testing only.
+name: token-arena-test
+services:
+  redis:
+    image: redis:7-alpine
+  srh:
+    image: hiett/serverless-redis-http:latest
+    ports:
+      - "127.0.0.1:18079:80"
+    environment:
+      SRH_MODE: env
+      SRH_TOKEN: local-test-token
+      SRH_CONNECTION_STRING: redis://redis:6379
+    depends_on:
+      - redis

@@ -1,0 +1,284 @@
+// End to end: real CLI processes, separate home folders, real server, real Redis.
+// Needs `npm run setup` and `npm run redis:up` first.
+import assert from 'node:assert/strict';
+import { execFile, spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const CLI = process.env.TOKEN_ARENA_CLI ?? join(root, 'cli', 'bin', 'token-arena.js');
+const CCUSAGE = createRequire(join(root, 'cli', 'package.json')).resolve('ccusage/src/cli.js');
+const PORT = 18787;
+const SERVER = `http://127.0.0.1:${PORT}`;
+const CREATE_KEY = 'test-create-key';
+const ZONE = 'Asia/Kuala_Lumpur';
+const SECRET = 'SECRET-PROMPT-TEXT';
+
+let server;
+let alice;
+let bob;
+
+const dayInZone = (ms) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms);
+const ago = (days) => new Date(Date.now() - days * 86_400_000 - 1000);
+
+function claudeLog(home, id, daysAgo, input) {
+  const dir = join(home, '.claude', 'projects', 'secret-project');
+  mkdirSync(dir, { recursive: true });
+  const at = ago(daysAgo).toISOString();
+  const lines = [
+    { type: 'user', timestamp: at, sessionId: id, cwd: '/secret/path', message: { role: 'user', content: SECRET } },
+    {
+      type: 'assistant',
+      timestamp: at,
+      sessionId: id,
+      cwd: '/secret/path',
+      requestId: `req-${id}`,
+      message: {
+        id: `msg-${id}`,
+        model: 'claude-sonnet-4-5-20250929',
+        content: [{ type: 'text', text: SECRET }],
+        usage: { input_tokens: input, output_tokens: 50, cache_creation_input_tokens: 10, cache_read_input_tokens: 1000 },
+      },
+    },
+  ];
+  writeFileSync(join(dir, `${id}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+}
+
+function codexLog(home, id, daysAgo, model, input) {
+  const at = ago(daysAgo).toISOString();
+  const [y, m, d] = at.slice(0, 10).split('-');
+  const dir = join(home, '.codex', 'sessions', y, m, d);
+  mkdirSync(dir, { recursive: true });
+  const usage = {
+    input_tokens: input,
+    cached_input_tokens: 80,
+    output_tokens: 40,
+    reasoning_output_tokens: 15,
+    total_tokens: input + 40,
+  };
+  const lines = [
+    { timestamp: at, type: 'session_meta', payload: { id, timestamp: at, cwd: '/secret/path' } },
+    { timestamp: at, type: 'turn_context', payload: { model } },
+    {
+      timestamp: at,
+      type: 'event_msg',
+      payload: { type: 'token_count', info: { total_token_usage: usage, last_token_usage: usage } },
+    },
+  ];
+  writeFileSync(join(dir, `rollout-${at.slice(0, 19).replaceAll(':', '-')}-${id}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+}
+
+function makeHome() {
+  return mkdtempSync(join(tmpdir(), 'token-arena-home-'));
+}
+
+function envFor(home, extra = {}) {
+  const env = { ...process.env, HOME: home, USERPROFILE: home, DO_NOT_TRACK: '1', ...extra };
+  delete env.CLAUDE_CONFIG_DIR;
+  delete env.CODEX_HOME;
+  delete env.XDG_CONFIG_HOME;
+  if (!extra.TOKEN_ARENA_CREATE_KEY) delete env.TOKEN_ARENA_CREATE_KEY;
+  return env;
+}
+
+async function cli(home, args, extra) {
+  try {
+    const { stdout, stderr } = await run(process.execPath, [CLI, ...args], { env: envFor(home, extra) });
+    return { code: 0, stdout, stderr };
+  } catch (err) {
+    return { code: err.code, stdout: err.stdout, stderr: err.stderr };
+  }
+}
+
+async function ok(home, args, extra) {
+  const result = await cli(home, args, extra);
+  assert.equal(result.code, 0, `${args.join(' ')} failed: ${result.stderr}`);
+  return result.stdout;
+}
+
+// Independent count: the per-tool ccusage reports, not the one the CLI reads.
+async function ccusageTotals(home, days) {
+  const since = dayInZone(Date.now() - (days - 1) * 86_400_000);
+  let tokens = 0;
+  let costUSD = 0;
+  for (const tool of ['claude', 'codex']) {
+    const args = [CCUSAGE, tool, 'daily', '--json', '--since', since.replaceAll('-', ''), '--timezone', ZONE];
+    const { totals } = JSON.parse((await run(process.execPath, args, { env: envFor(home) })).stdout);
+    tokens += totals.totalTokens;
+    costUSD += totals.totalCost ?? totals.costUSD;
+  }
+  return { tokens, costUSD };
+}
+
+const config = (home) => JSON.parse(readFileSync(join(home, '.token-arena', 'config.json'), 'utf8'));
+const getBoard = async () => (await fetch(`${SERVER}/api/board/${config(alice).groupId}`)).json();
+
+// fetch can lose the reply when the server answers before the upload ends.
+const statusOfBig = (body) =>
+  new Promise((resolve, reject) => {
+    const req = request(`${SERVER}/api/usage`, { method: 'PUT', headers: { 'content-length': body.length }, agent: false });
+    req.on('response', (res) => resolve(res.resume().statusCode));
+    req.on('error', reject);
+    req.end(body);
+  });
+
+async function assertBoardMatchesCcusage() {
+  const board = await getBoard();
+  for (const [name, home] of [['alice', alice], ['123', bob]]) {
+    const member = board.members.find((m) => m.name === name);
+    for (const [range, days] of [['today', 1], ['week', 7], ['month', 30]]) {
+      const expected = await ccusageTotals(home, days);
+      assert.equal(member[range].tokens, expected.tokens, `${name} ${range} tokens`);
+      assert.ok(Math.abs(member[range].costUSD - expected.costUSD) < 1e-9, `${name} ${range} cost`);
+    }
+  }
+  return board;
+}
+
+before(async () => {
+  server = spawn(process.execPath, [join(root, 'server', 'dev.js')], {
+    env: {
+      ...process.env,
+      PORT: String(PORT),
+      CREATE_KEY,
+      UPSTASH_REDIS_REST_URL: 'http://127.0.0.1:18079',
+      UPSTASH_REDIS_REST_TOKEN: 'local-test-token',
+    },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  await new Promise((resolve, reject) => {
+    server.stdout.once('data', resolve);
+    server.once('exit', (code) => reject(new Error(`server exited with ${code}`)));
+  });
+
+  alice = makeHome();
+  claudeLog(alice, 'a-today', 0, 100);
+  claudeLog(alice, 'a-3', 3, 200);
+  claudeLog(alice, 'a-15', 15, 400);
+  claudeLog(alice, 'a-40', 40, 800);
+  codexLog(alice, 'a-codex', 0, 'gpt-5.1-codex', 200);
+
+  bob = makeHome();
+  claudeLog(bob, 'b-3', 3, 7000);
+  codexLog(bob, 'b-codex-today', 0, 'gpt-5.1-codex-mini', 900);
+  codexLog(bob, 'b-codex-15', 15, 'gpt-5.1-codex', 500);
+});
+
+after(() => {
+  server?.kill();
+  for (const home of [alice, bob]) if (home) rmSync(home, { recursive: true, force: true });
+});
+
+test('create needs the create key', async () => {
+  const args = ['create', '--server', SERVER, '--name', 'alice'];
+  assert.match((await cli(alice, args)).stderr, /TOKEN_ARENA_CREATE_KEY/);
+  assert.match((await cli(alice, args, { TOKEN_ARENA_CREATE_KEY: 'wrong' })).stderr, /403/);
+});
+
+test('plain http is refused except for localhost', async () => {
+  const result = await cli(alice, ['join', '0'.repeat(32), '--server', 'http://example.com', '--name', 'x']);
+  assert.match(result.stderr, /must use https/);
+});
+
+test('create, join, sync twice, board matches ccusage', async () => {
+  const out = await ok(alice, ['create', '--server', SERVER, '--name', 'alice', '--group', 'Test crew', '--timezone', ZONE], {
+    TOKEN_ARENA_CREATE_KEY: CREATE_KEY,
+  });
+  assert.ok(!readFileSync(join(alice, '.token-arena', 'config.json'), 'utf8').includes(CREATE_KEY));
+  const code = out.match(/join ([0-9a-f]{32})/)[1];
+
+  // A name that looks like a number must stay a string.
+  await ok(bob, ['join', code, '--server', SERVER, '--name', '123']);
+  assert.equal(config(bob).timezone, ZONE);
+  assert.match((await cli(bob, ['join', code, '--server', SERVER, '--name', 'again'])).stderr, /already in/);
+
+  for (const home of [alice, bob, alice, bob]) await ok(home, ['sync']);
+
+  const board = await assertBoardMatchesCcusage();
+  assert.equal(board.today, dayInZone(Date.now()));
+  const month = Object.fromEntries(board.members.map((m) => [m.name, m.month.tokens]));
+  assert.ok(month.alice > 0 && month['123'] > 0 && month.alice !== month['123']);
+
+  const text = await ok(alice, ['board']);
+  assert.match(text, /Last 30 days/);
+
+  const page = await fetch(`${SERVER}/board/${config(alice).groupId}`);
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get('content-security-policy'), /default-src 'none'/);
+  const body = await page.text();
+  for (const s of ['Test crew', 'alice', '123', 'Today', 'Last 7 days', 'Last 30 days']) assert.ok(body.includes(s), s);
+  assert.ok(!body.includes(code), 'board page must not leak the invite code');
+});
+
+test('a later sync replaces totals', async () => {
+  claudeLog(alice, 'a-today', 0, 5000);
+  await ok(alice, ['sync']);
+  await assertBoardMatchesCcusage();
+});
+
+test('dry run holds only the listed fields', async () => {
+  const output = await ok(alice, ['sync', '--dry-run']);
+  const payload = JSON.parse(output);
+  assert.deepEqual(Object.keys(payload), ['rows']);
+  assert.ok(payload.rows.length >= 4);
+  const keys = ['date', 'tool', 'model', 'inputTokens', 'outputTokens', 'cacheCreationTokens', 'cacheReadTokens', 'costUSD'];
+  for (const row of payload.rows) assert.deepEqual(Object.keys(row), keys);
+  for (const secret of [SECRET, 'secret', config(alice).token, alice]) assert.ok(!output.includes(secret));
+});
+
+test('dry run works before joining and with no logs', async () => {
+  const empty = makeHome();
+  assert.deepEqual(JSON.parse(await ok(empty, ['sync', '--dry-run'])), { rows: [] });
+  rmSync(empty, { recursive: true, force: true });
+});
+
+test('server rejects bad requests', async () => {
+  const { token } = config(alice);
+  const send = async (method, path, body, headers = {}) =>
+    (await fetch(SERVER + path, { method, headers: { 'content-type': 'application/json', ...headers }, body })).status;
+  const auth = { authorization: `Bearer ${token}` };
+  const row = {
+    date: dayInZone(Date.now()),
+    tool: 'claude',
+    model: 'm',
+    inputTokens: 1,
+    outputTokens: 1,
+    cacheCreationTokens: 0,
+    cacheReadTokens: 0,
+    costUSD: 0,
+  };
+  const upload = (rows) => send('PUT', '/api/usage', JSON.stringify({ rows }), auth);
+  const before = await getBoard();
+
+  assert.equal(await send('PUT', '/api/usage', '{"rows":[]}'), 401);
+  assert.equal(await send('PUT', '/api/usage', '{"rows":[]}', { authorization: `Bearer ${'0'.repeat(64)}` }), 401);
+  assert.equal(await send('PUT', '/api/usage', 'not json', auth), 400);
+  assert.equal(await statusOfBig('x'.repeat(300 * 1024)), 413);
+  assert.equal(await upload([{ ...row, project: 'x' }]), 400);
+  assert.equal(await upload([{ ...row, tool: 'other' }]), 400);
+  assert.equal(await upload([{ ...row, inputTokens: -1 }]), 400);
+  assert.equal(await upload([{ ...row, inputTokens: '1' }]), 400);
+  assert.equal(await upload([{ ...row, date: '2000-01-01' }]), 400);
+  assert.equal(await upload([{ ...row, date: '2999-01-01' }]), 400);
+  assert.equal(await upload([row, row]), 400);
+
+  const join = (code, name) => send('POST', '/api/join', JSON.stringify({ code, name }));
+  assert.equal(await join('0'.repeat(32), 'carol'), 404);
+  const code = config(alice).inviteCode;
+  assert.equal(await join(code, 'ALICE'), 409);
+  assert.equal(await join(code, '<script>'), 400);
+  assert.equal(await send('GET', `/api/board/${'0'.repeat(32)}`), 404);
+  assert.equal(await send('GET', '/board/nope'), 404);
+  // The invite code is not a board id.
+  assert.equal(await send('GET', `/board/${code}`), 404);
+
+  assert.deepEqual((await getBoard()).members, before.members);
+});

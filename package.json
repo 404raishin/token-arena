@@ -1,0 +1,11 @@
+{
+  "name": "token-arena-repo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "npm install --prefix server && npm install --prefix cli",
+    "redis:up": "docker compose -f test/docker-compose.yml up -d",
+    "redis:down": "docker compose -f test/docker-compose.yml down",
+    "test": "node --test test/e2e.test.js"
+  }
+}

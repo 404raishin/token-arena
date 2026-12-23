@@ -1,0 +1,38 @@
+# token-arena: plan
+
+A small token usage leaderboard for friend groups. Own code; ccclub is a design reference only.
+If any upstream code is copied, keep its MIT notice for that part.
+
+## Scope (v1)
+- Claude Code and Codex only.
+- Commands: `create`, `join <code>`, `sync`, `board`.
+- Web: one board page per group (today, 7 days, 30 days).
+- Friends use the owner's server; others deploy their own.
+
+## Not in v1
+Hooks, background sync, statusline, auto-update, global board, profiles, share images.
+
+## Client (Node CLI)
+- Read usage through `ccusage` JSON output (pinned version) instead of writing log parsers. Check its current docs for Claude Code and Codex.
+- Upload only: date, tool, model, token counts, estimated cost.
+- Never read credentials or Keychain. Never edit other tools' settings. Never install anything globally.
+- `sync --dry-run` prints the exact payload.
+- `--server <url>` on `create`/`join`, saved in `~/.token-arena/config.json`. No default server.
+
+## Server (Vercel + Upstash Redis)
+- Hono API: create group, join, upload, read board.
+- Upload replaces that user's totals per day/tool/model, so repeat syncs never double count.
+- Random token per user, stored hashed. Long random invite code.
+- `CREATE_KEY` env: required to create a group.
+- Validate and size-limit every upload.
+
+## Verify
+- Two users with separate HOME dirs: create, join, sync twice, board. Totals match `ccusage`.
+- Dry-run payload holds nothing beyond the listed fields.
+
+## Later, only if wanted
+Opt-in auto sync, more tools.
+
+## Rules
+English only, short comments, keep HANDOFF.md short and current, record changes.
+The owner deploys and publishes.
