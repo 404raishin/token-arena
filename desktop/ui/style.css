@@ -47,8 +47,8 @@ header, footer { display: flex; align-items: center; gap: 8px; }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 5px 10px; }
 button:hover:enabled { background: var(--hover); }
-button:disabled { cursor: default; color: var(--muted); }
-button:focus-visible, input:focus-visible { outline: 1px solid var(--blue); outline-offset: 1px; }
+button:disabled, button[aria-disabled="true"] { cursor: default; color: var(--muted); }
+button:focus-visible, input:focus-visible, pre:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 .icon { width: 30px; height: 28px; padding: 0; font-size: 15px; line-height: 1; }
 
 .tabs { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
@@ -67,23 +67,49 @@ main, pre, .status.error { scrollbar-width: thin; scrollbar-color: var(--thumb) 
 .error { color: var(--red); overflow-wrap: anywhere; }
 .error:empty { display: none; }
 
+#board-notes { display: flex; flex-direction: column; gap: 6px; }
+#board-notes:not(:has(> :not([hidden]))) { display: none; }
+.notice { padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 11px; }
+#board-problem { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: start; }
+#board-problem .error { max-height: 5.8em; overflow-y: auto; scrollbar-width: thin; user-select: text; }
+#board-problem button { padding: 1px 8px; border-radius: 6px; }
+#board-age { grid-column: 1 / -1; }
+
 .hero { padding: 4px 2px 2px; }
-.total { font: 700 38px/1.15 "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; margin: 6px 0 2px; user-select: text; }
+.top { display: flex; align-items: center; gap: 8px; }
+.top h1 { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.by { flex: none; display: flex; margin-right: -6px; }
+.by button { padding: 3px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 11px; }
+.by button[aria-pressed="true"] { background: var(--active); color: var(--text); }
+.by button:disabled { text-decoration: line-through; }
+.total { font: 700 38px/1.15 "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; margin: 6px 0 2px; overflow-wrap: anywhere; user-select: text; }
+#fact { font-size: 11px; }
+
+#chart { flex: none; padding: 0 2px; }
+.days { display: block; width: 100%; height: 44px; border-bottom: 1px solid var(--line); }
+.days path, .spark path { fill: var(--muted); }
+.axis { display: flex; justify-content: space-between; gap: 8px; margin-top: 3px; color: var(--muted); font-size: 11px; }
+#chart-note { color: var(--text); }
 
 #tools { display: flex; flex-wrap: wrap; gap: 4px; flex: none; }
 #tools:empty { display: none; }
 .chip { display: inline-flex; gap: 6px; padding: 3px 9px; border-radius: 999px; font-size: 11px; }
-.chip span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.chip .amount { color: var(--muted); font-variant-numeric: tabular-nums; }
 .chip[aria-pressed="false"] { background: transparent; color: var(--muted); border-style: dashed; text-decoration: line-through; }
 
 ol { list-style: none; }
 li { display: grid; grid-template-columns: 20px 1fr auto; gap: 2px 8px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--divider); }
 .rank { color: var(--muted); }
-.who { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.who small { display: block; color: var(--muted); font-size: 11px; }
+.who { min-width: 0; }
+.line { display: flex; gap: 6px; }
+.name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; unicode-bidi: isolate; }
+.you { flex: none; color: var(--muted); }
+.who small { display: flex; flex-wrap: wrap; gap: 0 10px; color: var(--muted); font-size: 11px; }
 .figures { text-align: right; font-variant-numeric: tabular-nums; }
 .figures small { display: block; color: var(--muted); font-size: 11px; }
-.bar { grid-column: 1 / -1; height: 6px; margin-top: 4px; border-radius: 3px; background: var(--track); overflow: hidden; }
+.bars { grid-column: 1 / -1; display: flex; align-items: flex-end; gap: 12px; margin-top: 4px; }
+.spark { flex: none; width: 90px; height: 16px; }
+.bar { flex: 1; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
 .bar i { display: block; height: 100%; width: var(--share, 0%); border-radius: 3px; background: var(--blue); }
 li:first-child .bar i { background: var(--violet); }
 li.me .bar i { background: var(--orange); }
@@ -96,16 +122,30 @@ form label.check { flex-direction: row; align-items: center; gap: 8px; color: va
 input[type="checkbox"] { width: 14px; height: 14px; accent-color: var(--blue); }
 .primary { padding: 9px; background: var(--text); color: var(--on-strong); font-weight: 700; }
 .primary:hover:enabled { background: var(--strong); }
-.primary:disabled { background: var(--disabled); }
+.primary[aria-disabled="true"] { background: var(--disabled); color: var(--strong); }
+::placeholder { color: var(--muted); opacity: 1; }
+.hint { margin-top: -6px; font-size: 11px; overflow-wrap: anywhere; }
+.hint:empty { display: none; }
 
+#settings h2 { margin-top: 6px; }
 .list { display: flex; flex-direction: column; gap: 4px; }
 .item { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); text-align: left; cursor: pointer; }
+.item > :last-child { flex: none; }
+.strong { flex: none; border-color: var(--blue); }
+.list .note { padding: 0 12px 6px; font-size: 11px; }
+.confirm { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.confirm p { margin-bottom: 8px; }
+.confirm button { margin-right: 4px; }
+#who, #about { overflow-wrap: anywhere; }
+#about { margin-top: -8px; }
 pre { flex: none; max-height: 220px; overflow: auto; padding: 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 11px; user-select: text; }
 
 footer button { display: inline-flex; align-items: center; gap: 6px; height: 30px; }
 .status { flex: 1; min-width: 0; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status.error { color: var(--red); white-space: normal; overflow-wrap: anywhere; max-height: 5.8em; overflow-y: auto; user-select: text; }
-footer .icon { justify-content: center; }
+footer .icon { flex: none; justify-content: center; width: auto; min-width: 30px; }
+#gear-update { padding-left: 10px; color: var(--text); font-size: 11px; }
+#gear-update:not([hidden]) + span { padding-right: 8px; }
 
 /* Narrower than the window allows, which only zoom can cause: keep Close reachable. */
 @media (max-width: 320px) {
@@ -113,4 +153,14 @@ footer .icon { justify-content: center; }
   main { margin-right: -6px; padding-right: 6px; }
   .logo { display: none; }
   .tabs button { padding: 0 4px; }
+}
+
+/* High contrast themes drop backgrounds, so what they carry is said again. */
+@media (forced-colors: active) {
+  .logo i { background: CanvasText; }
+  .bar { height: 8px; border: 1px solid CanvasText; }
+  .bar i, li:first-child .bar i, li.me .bar i { forced-color-adjust: none; background: CanvasText; }
+  .days path, .spark path { fill: CanvasText; }
+  .tabs button[aria-pressed="true"], .by button[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  button:disabled, button[aria-disabled="true"] { color: GrayText; }
 }
