@@ -62,7 +62,7 @@ async function runCcusage(timezone, [file, ...first], limitMs) {
     });
   } catch (err) {
     if (err.killed) throw new Error(`ccusage took longer than ${limitMs / 1000} seconds and was stopped`);
-    throw new Error(`ccusage failed: ${(err.stderr?.trim() || err.message).slice(0, 200)}`);
+    throw new Error(`ccusage failed: ${err.stderr?.trim().slice(0, 200) || `it ended with ${err.code ?? err.signal}`}`);
   } finally {
     await rm(folder, { recursive: true, force: true, maxRetries: 3 });
   }
