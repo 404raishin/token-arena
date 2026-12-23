@@ -1,22 +1,23 @@
 # Handoff
 
 ## Done
-- Live: server at https://token-arena-ashen.vercel.app (project `token-arena`,
-  free Upstash `token-arena-redis`, both in `sin1`) and desktop app 0.2.1, on
-  GitHub Releases and on the owner's machine.
-- Version 0.3.0 is finished here and tested locally, NOT yet released, deployed,
-  pushed or installed. It holds everything from 0.2.2, which was never released.
-  PLAN.md lists what is new. Three independent reviews (use, security, data)
-  were run on it; what is left of their findings is under Gotchas.
+- Live since 2026-12-24: 0.3.0 everywhere. Server at
+  https://token-arena-ashen.vercel.app (project `token-arena`, free Upstash
+  `token-arena-redis`, both in `sin1`), installer on GitHub Releases
+  (`v0.3.0`), code pushed, app installed on the owner's machine.
+- Checked live: the board kept every figure across the deploy, and the first
+  sync from the new app added only that day's new usage.
+- The GitHub tests (`.github/workflows/test.yml`) passed on their first run, on
+  Linux and Windows. The desktop end-to-end tests still run only locally.
+- PLAN.md lists what is in 0.3.0. Three independent reviews (use, security,
+  data) were run on it; what is left of their findings is under Gotchas.
 
 ## Blocked
 - Nothing.
 
 ## Next
-- Release 0.3.0 once the owner says so, in this order: publish the installer
-  (`dist/Token-Arena-0.3.0-setup.exe`, tag `v0.3.0`), deploy the server, push,
-  install. The join page links to the installer, so it must exist first.
-- Then watch the first run of `.github/workflows/test.yml`: it has never run.
+- Release order for later versions: publish the installer, deploy the server,
+  push, install. The join page links to the installer, so it must exist first.
 - Owner only: a code signing certificate (without one Windows warns at install),
   the Vercel firewall rule in README.md, npm if the CLI should be published.
 - Not confirmed: the tray menu's Quit by a real mouse click, a friend's machine,
