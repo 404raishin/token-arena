@@ -83,18 +83,24 @@ function row(r, oldest, newest) {
 export function parseUpload(body, { oldest, newest }) {
   const b = object(body, ['rows'], 'body');
   if (!Array.isArray(b.rows) || b.rows.length > MAX_ROWS) fail(`rows must be a list of at most ${MAX_ROWS}`);
-  const unique = new Set(b.rows.map((r) => JSON.stringify([object(r, ROW_KEYS, 'row').date, r.tool, r.model])));
-  if (unique.size !== b.rows.length) fail('duplicate date/tool/model rows');
-  const rows = [];
+  for (const r of b.rows) object(r, ROW_KEYS, 'row');
+  const rows = new Map();
+  let skipped = 0;
   let reason;
-  for (const r of b.rows) {
+  for (const value of b.rows) {
     try {
-      rows.push(row(r, oldest, newest));
+      const r = row(value, oldest, newest);
+      // Two models can share a name once it is shortened: add them up.
+      const key = JSON.stringify([r.date, r.tool, r.model]);
+      const same = rows.get(key);
+      if (same) for (const k of [...COUNTS, 'costUSD']) same[k] += r[k];
+      else rows.set(key, r);
     } catch (err) {
       if (!(err instanceof Invalid)) throw err;
+      skipped += 1;
       reason ??= err.message;
     }
   }
-  if (reason && !rows.length) fail(reason);
-  return { rows, skipped: b.rows.length - rows.length };
+  if (reason && !rows.size) fail(reason);
+  return { rows: [...rows.values()], skipped };
 }

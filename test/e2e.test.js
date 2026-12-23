@@ -319,7 +319,6 @@ test('server rejects bad requests', async () => {
   assert.equal(await upload([{ ...row, inputTokens: '1' }]), 400);
   assert.equal(await upload([{ ...row, date: '2000-01-01' }]), 400);
   assert.equal(await upload([{ ...row, date: '2999-01-01' }]), 400);
-  assert.equal(await upload([row, row]), 400);
 
   const join = (code, name) => send('POST', '/api/join', JSON.stringify({ code, name }));
   assert.equal(await join('0'.repeat(32), 'carol'), 404);
@@ -373,6 +372,18 @@ test('one odd row does not block the others', async () => {
   assert.deepEqual({ status, stored, skipped }, { status: 200, stored: 3, skipped: 2 });
   assert.equal((await memberOf(groupId, 'owner')).total.tokens, 123);
   assert.equal((await put(token, [usage(0, 1), { ...usage(1, 1), prompt: 'x' }])).status, 400);
+});
+
+test('models that end up with the same name are added up', async () => {
+  const { groupId, token } = await newGroup();
+  const { status, skipped } = await put(token, [
+    usage(0, 100, { model: 'model.gguf' }),
+    usage(0, 20, { model: 'model.gguf' }),
+    usage(0, 3, { model: 'model.gguf\n' }),
+  ]);
+  assert.deepEqual([status, skipped], [200, 0]);
+  const { today } = await memberOf(groupId, 'owner');
+  assert.deepEqual([today.tokens, today.costUSD], [123, 3]);
 });
 
 test('a sync without prices keeps the known cost', async () => {
