@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { boardPage, buildBoard } from './board.js';
 import { addDays, todayIn } from './dates.js';
+import { homePage, joinPage } from './pages.js';
 import { createStore, sha256 } from './store.js';
 import { Invalid, parseCreate, parseJoin, parseUpload } from './validate.js';
 
@@ -13,20 +14,7 @@ const OLDEST_DATE = '2020-01-01';
 // started deleting logs, and a re-read would shrink the day.
 const REPLACE_DAYS = 30;
 
-const joinPage = `<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Join token-arena</title>
-<style>body{font:16px/1.6 system-ui,sans-serif;max-width:30rem;margin:3rem auto;padding:0 1rem;background:#070707;color:#ececec}</style>
-<h1>You are invited</h1>
-<ol>
-<li><a href="https://github.com/404raishin/token-arena/releases/latest" style="color:#8ab4f8">Download Token Arena</a> for Windows and run it.</li>
-<li>Open the app and paste this page's whole address into <b>Invite link</b>.</li>
-<li>Type your name and press <b>Join</b>.</li>
-</ol>
-<p>Only dates, tool names, model names, token counts and estimated cost are uploaded, for all the history on your computer.</p>
-</html>`;
+const CSP = "default-src 'none'; style-src 'unsafe-inline'";
 
 export function createRoutes({ redis, createKey }) {
   const app = new Hono();
@@ -52,12 +40,15 @@ export function createRoutes({ redis, createKey }) {
       throw new Invalid('body must be JSON');
     });
 
-  app.get('/', (c) => c.text('token-arena server'));
+  app.get('/', (c) => {
+    c.header('Content-Security-Policy', CSP);
+    return c.html(homePage());
+  });
 
   // Where invite links land. The code is after `#`, which is never sent here.
   app.get('/join', (c) => {
-    c.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
-    return c.html(joinPage);
+    c.header('Content-Security-Policy', CSP);
+    return c.html(joinPage());
   });
 
   app.post('/api/groups', async (c) => {
@@ -102,7 +93,7 @@ export function createRoutes({ redis, createKey }) {
   app.get('/board/:gid', async (c) => {
     const board = await load(c.req.param('gid'));
     if (!board) return c.text('No such group', 404);
-    c.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+    c.header('Content-Security-Policy', CSP);
     return c.html(boardPage(board));
   });
 
