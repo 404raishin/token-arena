@@ -109,7 +109,7 @@ test('by= changes order, totals and figures; an unknown value means tokens', asy
     const today = panel(body, 'today');
     assert.deepEqual(names(today), [first, second], by);
     assert.ok(today.includes(`<div class="total">${total}</div>`), `${by} total`);
-    assert.match(today, new RegExp(`href="\\?by=${by}#today" aria-current="true"`));
+    assert.match(today, new RegExp(`href="\\?by=${by}&period=today" aria-current="true"`));
     assert.equal(today.match(/aria-current/g).length, 1);
     assert.ok(today.includes('width: 100.00%'), by);
   }
@@ -223,4 +223,12 @@ test('server errors get their own page', async (t) => {
     assertSafe({ headers: res.headers, body }, `${status}`);
     assert.ok(body.includes(`<h1>${title}</h1>`) && body.includes(hint), body.slice(-600));
   }
+});
+
+test('the ranking links keep the period, and an unknown one means today', async () => {
+  const { groupId } = await newGroup();
+  const checked = async (query) =>
+    (await (await app.request(`/board/${groupId}${query}`)).text()).match(/id="pick-(\w+)"[^>]*checked/g)?.join();
+  assert.match(await checked('?by=fresh&period=month'), /^id="pick-month"/);
+  assert.match(await checked('?period=nope'), /^id="pick-today"/);
 });

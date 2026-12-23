@@ -180,6 +180,7 @@ export const privacyPage = () =>
 const PROBLEMS = {
   'no such group': ['No such group', 'Check that you copied the whole board link, or ask a friend in the group for it.'],
   'page not found': ['Page not found', 'Check the address for a typing mistake.'],
+  'too many requests, try again in a minute': ['Too many requests', 'Wait a minute, then open the page again.'],
   'server error': ['Something went wrong', 'The fault is on our side. Try again in a little while.'],
   "the server's free database quota is used up, try again later": [
     'Out of free quota',

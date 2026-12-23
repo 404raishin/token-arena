@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { boardPage } from './board-page.js';
-import { buildBoard, METRICS } from './board.js';
+import { buildBoard, METRICS, RANGES } from './board.js';
 import { addDays, todayIn } from './dates.js';
 import { createLimiter } from './limit.js';
 import { devicePage, homePage, joinPage, notFoundPage, privacyPage } from './pages.js';
@@ -28,12 +28,20 @@ export function createRoutes({ redis, createKey, now = () => new Date() }) {
   const store = createStore(redis);
   const allowed = createLimiter();
 
+  const show = (c, body, status = 200) => {
+    c.header('Content-Security-Policy', CSP);
+    return c.html(body, status);
+  };
+  // Errors: JSON for the clients, a page for people.
+  const sorry = (c, message, status) =>
+    c.req.path.startsWith('/api/') ? c.json({ error: message }, status) : show(c, notFoundPage(message), status);
+
   // The host sets this header. Without it (local runs) there is no limit.
   const limit = (group) => async (c, next) => {
     const address = (c.req.header('x-real-ip') ?? c.req.header('x-forwarded-for'))?.split(',')[0].trim();
     if (address && !allowed(address, group, LIMITS[group])) {
       c.header('Retry-After', '60');
-      return c.json({ error: 'too many requests, try again in a minute' }, 429);
+      return sorry(c, 'too many requests, try again in a minute', 429);
     }
     await next();
   };
@@ -46,15 +54,7 @@ export function createRoutes({ redis, createKey, now = () => new Date() }) {
     c.header('X-Robots-Tag', 'noindex');
   });
   app.use(limit('any'));
-  app.use(bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: 'body too large' }, 413) }));
-
-  const isApi = (c) => c.req.path.startsWith('/api/');
-  const show = (c, body, status = 200) => {
-    c.header('Content-Security-Policy', CSP);
-    return c.html(body, status);
-  };
-  const sorry = (c, message, status) =>
-    isApi(c) ? c.json({ error: message }, status) : show(c, notFoundPage(message), status);
+  app.use(bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => sorry(c, 'body too large', 413) }));
 
   app.onError((err, c) => {
     if (err instanceof Invalid) return c.json({ error: err.message }, 400);
@@ -167,7 +167,8 @@ export function createRoutes({ redis, createKey, now = () => new Date() }) {
     const board = await load(c.req.param('gid'));
     if (!board) return sorry(c, 'no such group', 404);
     const by = METRICS.find((metric) => metric === c.req.query('by'));
-    return show(c, boardPage(board, { by, now: now().getTime() }));
+    const period = RANGES.find(({ key }) => key === c.req.query('period'))?.key;
+    return show(c, boardPage(board, { by, period, now: now().getTime() }));
   });
 
   return app;

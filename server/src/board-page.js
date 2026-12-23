@@ -93,7 +93,7 @@ function panel(board, range, by, now) {
   return html`<section class="period" id="${range.key}">
     <nav class="rank" aria-label="Rank by">
       ${METRICS.map(
-        (metric) => html`<a href="?by=${metric}#${range.key}" ${metric === by ? html`aria-current="true"` : ''}>${RANK[metric].name}</a>`,
+        (metric) => html`<a href="?by=${metric}&period=${range.key}" ${metric === by ? html`aria-current="true"` : ''}>${RANK[metric].name}</a>`,
       )}
     </nav>
     <h2 class="label">${range.label.toUpperCase()} · ${name}</h2>
@@ -152,14 +152,7 @@ function chart(board, by) {
   </figure>`;
 }
 
-// The period shown: the tab picked, else the one in the address (the ranking
-// links carry it over), else today.
-const PICKED = 'main:not(:has(.tabs input:checked))';
-const shown = RANGES.flatMap(({ key }, i) => [
-  [`main:has(#pick-${key}:checked)`, key],
-  [`${PICKED}:has(#${key}:target)`, key],
-  ...(i === 0 ? [[`${PICKED}:not(:has(.period:target))`, key]] : []),
-]);
+const shown = RANGES.map(({ key }) => [`main:has(#pick-${key}:checked)`, key]);
 
 // The tabs are radio buttons, so switching needs no script.
 const BOARD_CSS = `
@@ -167,9 +160,8 @@ const BOARD_CSS = `
 .tabs { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .tabs input { position: absolute; opacity: 0; pointer-events: none; }
 .tabs label { display: inline-flex; align-items: center; justify-content: center; padding: 4px 12px; border-radius: 6px; color: var(--muted); font-size: 11px; cursor: pointer; }
-.tabs input:checked + label { background: var(--active); color: var(--text); }
 .tabs input:focus-visible + label { outline: 2px solid var(--blue); }
-.period { display: none; margin-top: 14px; scroll-margin-top: 100vh; }
+.period { display: none; margin-top: 14px; }
 .rank { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 14px; }
 .rank a { display: inline-flex; align-items: center; justify-content: center; padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 11px; text-decoration: none; }
 .rank a[aria-current] { background: var(--active); color: var(--text); }
@@ -214,14 +206,14 @@ ${shown.map(([when, key]) => `${when} label[for="pick-${key}"]`).join(',\n')} { 
 }
 `;
 
-export function boardPage(board, { by = 'tokens', now = Date.now() } = {}) {
+export function boardPage(board, { by = 'tokens', period = 'today', now = Date.now() } = {}) {
   return page(
     `${board.groupName} - Token Arena`,
     html`<h1 class="group">${board.groupName}</h1>
       <div class="tabs" role="radiogroup" aria-label="Period">
         ${RANGES.map(
-          // None is checked at first, so that the address can pick the period.
-          (r) => html`<input type="radio" name="period" id="pick-${r.key}" aria-label="${r.label}" autocomplete="off" /><label for="pick-${r.key}">${r.tab}</label>`,
+          // The ranking links carry the period over.
+          (r) => html`<input type="radio" name="period" id="pick-${r.key}" aria-label="${r.label}" autocomplete="off" ${r.key === period ? 'checked' : ''} /><label for="pick-${r.key}">${r.tab}</label>`,
         )}
       </div>
       ${RANGES.map((r) => panel(board, r, by, now))}
