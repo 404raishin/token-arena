@@ -18,26 +18,44 @@ const CCUSAGE = createRequire(join(root, 'cli', 'package.json')).resolve('ccusag
 const PORT = Number(process.env.TEST_PORT ?? 18787);
 const SERVER = `http://127.0.0.1:${PORT}`;
 const CREATE_KEY = 'test-create-key';
-const ZONE = 'Asia/Kuala_Lumpur';
 const SECRET = 'SECRET-PROMPT-TEXT';
+// Never taken from the environment: the cleanup deletes keys there.
+const REDIS = { url: 'http://127.0.0.1:18079', token: 'local-test-token' };
+const { Redis } = createRequire(join(root, 'server', 'package.json'))('@upstash/redis');
+
+// The group's zone. It is near noon there now, so no run crosses its midnight,
+// and it is not this machine's zone, so a client that ignores it is caught.
+// Etc/GMT zones have no summer time and their sign is reversed.
+const MACHINE_OFFSET = -new Date().getTimezoneOffset() / 60;
+const OFFSET = Array.from({ length: 24 }, (_, i) => i - 11).find((offset) => {
+  const hour = (new Date().getUTCHours() + offset + 24) % 24;
+  return hour >= 9 && hour <= 15 && Math.abs(offset - MACHINE_OFFSET) >= 2;
+});
+const ZONE = OFFSET === 0 ? 'Etc/GMT' : `Etc/GMT${OFFSET > 0 ? '-' : '+'}${Math.abs(OFFSET)}`;
 
 let server;
 let alice;
 let bob;
+// Removed and cleaned up at the end, also when a test fails.
+const homes = [];
+const groups = new Set();
 
 const dayInZone = (ms) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms);
-const ago = (days) => new Date(Date.now() - days * 86_400_000 - 1000);
+// A time of day in the test zone, so many days ago. Just after and just before
+// midnight are another date in other zones.
+const at = (daysAgo, time) =>
+  new Date(Date.parse(`${dayInZone(Date.now() - daysAgo * 86_400_000)}T${time}:00Z`) - OFFSET * 3_600_000);
 
-function claudeLog(home, id, daysAgo, input) {
+function claudeLog(home, id, daysAgo, input, time = '00:30') {
   const dir = join(home, '.claude', 'projects', 'secret-project');
   mkdirSync(dir, { recursive: true });
-  const at = ago(daysAgo).toISOString();
+  const timestamp = at(daysAgo, time).toISOString();
   const lines = [
-    { type: 'user', timestamp: at, sessionId: id, cwd: '/secret/path', message: { role: 'user', content: SECRET } },
+    { type: 'user', timestamp, sessionId: id, cwd: '/secret/path', message: { role: 'user', content: SECRET } },
     {
       type: 'assistant',
-      timestamp: at,
+      timestamp,
       sessionId: id,
       cwd: '/secret/path',
       requestId: `req-${id}`,
@@ -53,8 +71,8 @@ function claudeLog(home, id, daysAgo, input) {
 }
 
 function codexLog(home, id, daysAgo, model, input) {
-  const at = ago(daysAgo).toISOString();
-  const [y, m, d] = at.slice(0, 10).split('-');
+  const timestamp = at(daysAgo, '00:30').toISOString();
+  const [y, m, d] = timestamp.slice(0, 10).split('-');
   const dir = join(home, '.codex', 'sessions', y, m, d);
   mkdirSync(dir, { recursive: true });
   const usage = {
@@ -65,15 +83,15 @@ function codexLog(home, id, daysAgo, model, input) {
     total_tokens: input + 40,
   };
   const lines = [
-    { timestamp: at, type: 'session_meta', payload: { id, timestamp: at, cwd: '/secret/path' } },
-    { timestamp: at, type: 'turn_context', payload: { model } },
+    { timestamp, type: 'session_meta', payload: { id, timestamp, cwd: '/secret/path' } },
+    { timestamp, type: 'turn_context', payload: { model } },
     {
-      timestamp: at,
+      timestamp,
       type: 'event_msg',
       payload: { type: 'token_count', info: { total_token_usage: usage, last_token_usage: usage } },
     },
   ];
-  writeFileSync(join(dir, `rollout-${at.slice(0, 19).replaceAll(':', '-')}-${id}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+  writeFileSync(join(dir, `rollout-${timestamp.slice(0, 19).replaceAll(':', '-')}-${id}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
 }
 
 function openCodeLog(home, id, daysAgo, input) {
@@ -83,7 +101,7 @@ function openCodeLog(home, id, daysAgo, input) {
     id: `msg_${id}`,
     sessionID: `ses_${id}`,
     role: 'assistant',
-    time: { created: ago(daysAgo).getTime() },
+    time: { created: at(daysAgo, '00:30').getTime() },
     modelID: 'claude-sonnet-4-5-20250929',
     providerID: 'anthropic',
     tokens: { input, output: 20, reasoning: 0, cache: { read: 5, write: 0 } },
@@ -92,20 +110,22 @@ function openCodeLog(home, id, daysAgo, input) {
 }
 
 function makeHome() {
-  return mkdtempSync(join(tmpdir(), 'token-arena-home-'));
+  const home = mkdtempSync(join(tmpdir(), 'token-arena-home-'));
+  homes.push(home);
+  return home;
 }
 
+// Only what a process needs to start. Every tool has variables that point
+// ccusage at its logs (CODEX_HOME, GEMINI_DATA_DIR, COPILOT_HOME, ...), so
+// nothing else is passed on: the real logs stay out of the test.
+const PASS = ['PATH', 'PATHEXT', 'SystemRoot', 'windir', 'ComSpec', 'TEMP', 'TMP', 'TMPDIR', 'LANG'];
+
 function envFor(home, extra = {}) {
-  const env = { ...process.env, HOME: home, USERPROFILE: home, DO_NOT_TRACK: '1', ...extra };
-  delete env.CLAUDE_CONFIG_DIR;
-  delete env.CODEX_HOME;
-  delete env.XDG_CONFIG_HOME;
-  delete env.XDG_DATA_HOME;
-  // Some tools keep logs under AppData: keep the real ones out of the test.
+  const env = Object.fromEntries(PASS.filter((name) => process.env[name]).map((name) => [name, process.env[name]]));
+  Object.assign(env, { HOME: home, USERPROFILE: home, DO_NOT_TRACK: '1' });
   env.APPDATA = join(home, 'AppData', 'Roaming');
   env.LOCALAPPDATA = join(home, 'AppData', 'Local');
-  if (!extra.TOKEN_ARENA_CREATE_KEY) delete env.TOKEN_ARENA_CREATE_KEY;
-  return env;
+  return Object.assign(env, extra);
 }
 
 async function cli(home, args, extra) {
@@ -130,7 +150,7 @@ async function ccusageTotals(home, days) {
   let costUSD = 0;
   for (const tool of ['claude', 'codex', 'opencode']) {
     const args = [CCUSAGE, tool, 'daily', '--json', ...since, '--timezone', ZONE];
-    const { totals } = JSON.parse((await run(process.execPath, args, { env: envFor(home) })).stdout);
+    const { totals } = JSON.parse((await run(process.execPath, args, { cwd: home, env: envFor(home) })).stdout);
     tokens += totals.totalTokens;
     costUSD += totals.totalCost ?? totals.costUSD;
   }
@@ -172,8 +192,8 @@ before(async () => {
       ...process.env,
       PORT: String(PORT),
       CREATE_KEY,
-      UPSTASH_REDIS_REST_URL: 'http://127.0.0.1:18079',
-      UPSTASH_REDIS_REST_TOKEN: 'local-test-token',
+      UPSTASH_REDIS_REST_URL: REDIS.url,
+      UPSTASH_REDIS_REST_TOKEN: REDIS.token,
     },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
@@ -184,8 +204,9 @@ before(async () => {
 
   alice = makeHome();
   claudeLog(alice, 'a-today', 0, 100);
+  claudeLog(alice, 'a-late', 1, 150, '23:30');
   claudeLog(alice, 'a-3', 3, 200);
-  claudeLog(alice, 'a-15', 15, 400);
+  claudeLog(alice, 'a-15', 15, 400, '23:30');
   claudeLog(alice, 'a-40', 40, 800);
   codexLog(alice, 'a-codex', 0, 'gpt-5.1-codex', 200);
 
@@ -196,9 +217,42 @@ before(async () => {
   openCodeLog(bob, 'b-open', 0, 300);
 });
 
-after(() => {
+// Deletes what this run stored, and nothing else: others share the database.
+async function deleteKeys() {
+  const redis = new Redis(REDIS);
+  for (const gid of groups) {
+    const [group, members, devices] = await Promise.all([
+      redis.get(`ta:group:${gid}`),
+      redis.hgetall(`ta:members:${gid}`),
+      redis.hgetall(`ta:devices:${gid}`),
+    ]);
+    const tokens = [...Object.values(members ?? {}), ...Object.values(devices ?? {})].map((m) => m.token);
+    const keys = tokens.filter(Boolean).map((hash) => `ta:token:${hash}`);
+    if (group?.invite) keys.push(`ta:invite:${group.invite}`);
+    let cursor = '0';
+    do {
+      const [next, found] = await redis.scan(cursor, { match: `ta:*:${gid}*`, count: 1000 });
+      cursor = String(next);
+      keys.push(...found);
+    } while (cursor !== '0');
+    if (keys.length) await redis.del(...keys);
+  }
+}
+
+after(async () => {
   server?.kill();
-  for (const home of [alice, bob]) if (home) rmSync(home, { recursive: true, force: true });
+  for (const home of homes) {
+    try {
+      groups.add(config(home).groupId);
+    } catch {
+      // This home never joined a group.
+    }
+  }
+  try {
+    await deleteKeys();
+  } finally {
+    for (const home of homes) rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
 });
 
 test('create needs the create key', async () => {
@@ -235,6 +289,15 @@ test('create, join, sync twice, board matches ccusage', async () => {
 
   const board = await assertBoardMatchesCcusage();
   assert.equal(board.today, dayInZone(Date.now()));
+  // Each log lands on its date in the group's zone (index 29 is today).
+  const { fresh } = board.members.find((m) => m.name === 'alice').history.claude;
+  assert.deepEqual(
+    fresh.flatMap((n, i) => (n ? [[29 - i, n]] : [])),
+    [[15, 450], [3, 250], [1, 200], [0, 150]],
+    'daysAgo and fresh tokens',
+  );
+  const machineDate = (date) => new Intl.DateTimeFormat('en-CA').format(date);
+  assert.notEqual(machineDate(at(1, '23:30')) + machineDate(at(0, '00:30')), dayInZone(at(1, '23:30')) + dayInZone(at(0, '00:30')));
   const month = Object.fromEntries(board.members.map((m) => [m.name, m.month.tokens]));
   assert.ok(month.alice > 0 && month['123'] > 0 && month.alice !== month['123']);
 
@@ -288,7 +351,6 @@ test('dry run holds only the listed fields', async () => {
 test('dry run works before joining and with no logs', async () => {
   const empty = makeHome();
   assert.deepEqual(JSON.parse(await ok(empty, ['sync', '--dry-run'])), { rows: [] });
-  rmSync(empty, { recursive: true, force: true });
 });
 
 test('server rejects bad requests', async () => {
@@ -343,7 +405,11 @@ const api = async (method, path, body, headers = {}) => {
   return { status: res.status, ...(await res.json()) };
 };
 const asOwner = { 'x-create-key': CREATE_KEY };
-const newGroup = () => api('POST', '/api/groups', { groupName: 'Own', memberName: 'owner', timezone: ZONE }, asOwner);
+const newGroup = async () => {
+  const group = await api('POST', '/api/groups', { groupName: 'Own', memberName: 'owner', timezone: ZONE }, asOwner);
+  groups.add(group.groupId);
+  return group;
+};
 const put = (token, rows) => api('PUT', '/api/usage', { rows }, { authorization: `Bearer ${token}` });
 const usage = (daysAgo, inputTokens, extra = {}) => ({
   date: dayInZone(Date.now() - daysAgo * 86_400_000),
@@ -467,5 +533,4 @@ test('the owner commands work from the CLI, also from another computer', async (
   await ok(other, ['join', config(alice).inviteCode, '--server', SERVER, '--name', '123']);
   assert.match((await cli(bob, ['sync'])).stderr, /401/);
   assert.match(await ok(alice, ['remove', '123'], key), /Removed "123"/);
-  rmSync(other, { recursive: true, force: true });
 });

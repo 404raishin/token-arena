@@ -1,33 +1,49 @@
 // The few Redis commands the server uses, in memory. Values are copied in and
-// out as JSON, like the real client does. `calls` counts commands.
-export function createFakeRedis() {
+// out as JSON, like the real client does. `calls` counts commands. `now` is the
+// clock that keys set with `ex` expire by.
+export function createFakeRedis(now = () => Date.now()) {
   const data = new Map();
+  const expires = new Map();
   const copy = (value) => JSON.parse(JSON.stringify(value));
-  const hash = (key) => data.get(key) ?? data.set(key, new Map()).get(key);
+  const remove = (key) => {
+    expires.delete(key);
+    return data.delete(key);
+  };
+  // Every command reads through this, so an expired key is gone for all of them.
+  const read = (key) => {
+    if (expires.get(key) <= now()) remove(key);
+    return data.get(key);
+  };
+  const hash = (key) => read(key) ?? data.set(key, new Map()).get(key);
   const redis = {
     data,
     calls: 0,
     async get(key) {
-      return data.has(key) ? copy(data.get(key)) : null;
+      const value = read(key);
+      return value === undefined ? null : copy(value);
     },
-    async set(key, value) {
+    async set(key, value, options = {}) {
+      const { ex, ...other } = options;
+      if (Object.keys(other).length) throw new Error(`the fake has no set option ${Object.keys(other)}`);
+      remove(key);
       data.set(key, copy(value));
+      if (ex !== undefined) expires.set(key, now() + ex * 1000);
       return 'OK';
     },
     async getdel(key) {
-      const value = data.has(key) ? copy(data.get(key)) : null;
-      data.delete(key);
-      return value;
+      const value = read(key);
+      remove(key);
+      return value === undefined ? null : copy(value);
     },
     async del(...keys) {
-      return keys.filter((key) => data.delete(key)).length;
+      return keys.filter((key) => read(key) !== undefined && remove(key)).length;
     },
     async hget(key, field) {
-      const value = data.get(key)?.get(field);
+      const value = read(key)?.get(field);
       return value === undefined ? null : copy(value);
     },
     async hgetall(key) {
-      const value = data.get(key);
+      const value = read(key);
       return value?.size ? copy(Object.fromEntries(value)) : null;
     },
     async hset(key, fields) {
@@ -39,10 +55,10 @@ export function createFakeRedis() {
       return 1;
     },
     async hdel(key, ...fields) {
-      return fields.filter((field) => data.get(key)?.delete(field)).length;
+      return fields.filter((field) => read(key)?.delete(field)).length;
     },
     async hlen(key) {
-      return data.get(key)?.size ?? 0;
+      return read(key)?.size ?? 0;
     },
   };
   return new Proxy(redis, {
