@@ -12,6 +12,9 @@
   with Windows switch (left off).
 - Installer copy: `dist/Token Arena_0.1.0_x64-setup.exe` (not committed).
 
+- Pushed to https://github.com/404raishin/token-arena (public). This repo's git
+  email is the GitHub noreply address; keep it that way.
+
 ## Blocked
 - Nothing.
 
@@ -20,7 +23,7 @@
 - Not yet confirmed: the tray menu's Quit, the 15-minute timer, a friend's
   machine, a Windows restart with autostart.
 - `cli/` is still not on npm, so printed `npx` lines do not work. Friends using
-  the app do not need it. Pick a license before publishing.
+  the app do not need it. The public repo has no license yet: pick one.
 
 ## Gotchas
 - Without `framework` in `server/vercel.json` the deploy is an empty site.
