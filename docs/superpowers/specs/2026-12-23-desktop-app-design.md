@@ -136,3 +136,11 @@ This replaces "only `claude` and `codex`", the 30 day upload window and the
 board's three periods above: every tool ccusage reports is uploaded with all its
 history, the board adds an all-time period, and the app has a switch per tool
 that filters the viewer's screen only. The server's rules are in `PLAN.md`.
+
+## Change in 0.3.0
+
+This replaces "charts" among the non-goals, "one computer" and the screens
+above: the window can rank three ways and shows 30 days of history, a member can
+add computers with a one-time `/device#` link, and Settings holds the version,
+the update notice and the log. Failed syncs retry after 1, 2, 4 and 8 minutes.
+Reading a board now takes 3 database commands. See `PLAN.md`.

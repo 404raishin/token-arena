@@ -1,23 +1,35 @@
-# Token Arena desktop app
+# Token Arena for Windows
 
-Windows tray app for friends. It reads the usage of every AI coding tool it finds with the
-bundled `ccusage`, uploads daily totals every 15 minutes while running, and
-shows the group board. It shares `~/.token-arena/config.json` with the CLI.
+A tray app. It reads the usage of the AI coding tools on your computer, uploads
+daily totals every 15 minutes while it runs, and shows your group's board.
 
 ## For friends
 
-1. Run the installer. It installs for your user only. It is not signed, so
-   Windows may warn: choose **More info**, then **Run anyway**.
-2. Paste the invite link you were sent, type your name, press **Join**.
-
-If you lose your computer or the config, ask the group owner to let you rejoin,
-then join again with the same link and name.
-
-When upgrading from 0.2.1 or older, choose **Do not uninstall**, or switch "Start
-with Windows" on again afterwards. Newer versions restore it themselves.
+1. Open your invite link on a Windows PC, download the installer and run it. It
+   installs for your user only. It is not signed, so Windows may warn: choose
+   **More info**, then **Run anyway**. Where Smart App Control is on, Windows
+   blocks it and there is no way around that.
+2. Paste the invite link, type your name, press **Join**.
 
 Closing the window keeps the app in the tray. Right-click the tray icon to quit.
-Uploaded: date, tool, model, token counts, estimated cost. Nothing else.
+
+- **Another computer:** in Settings choose **Add another computer**, then open
+  that link on the other one within an hour. If a tool already copies its logs
+  between your computers, add only one of them, or that usage counts twice.
+- **Updates:** the app tells you when there is a new version. Download it and
+  install it over the old one. Coming from 0.2.1 or older, choose **Do not
+  uninstall**, or switch "Start with Windows" on again afterwards.
+- **Lost computer or settings:** ask the group's owner to let you rejoin, then
+  join again with the invite link and the same name.
+- **Tools in unusual places:** if you moved a tool's logs with a variable such
+  as `CLAUDE_CONFIG_DIR`, set it for your Windows user, so that the app sees it.
+- **Leaving:** uninstalling removes neither what was uploaded nor
+  `~/.token-arena/config.json`. Ask the group's owner to remove you.
+- **Trouble:** Settings, **Open log**. The log stays on your computer and holds
+  no tokens or links.
+
+What is uploaded, and who can see it, is on the server's `/privacy` page. "What
+gets uploaded" in Settings shows the exact data.
 
 ## Build
 
@@ -30,11 +42,17 @@ npm install
 npm run build
 ```
 
-The installer lands in `src-tauri/target/release/bundle/nsis/`. It carries
-`vcruntime140.dll` from the build tools, which `ccusage.exe` needs on a clean
-PC. The build keeps Rust crates under `src-tauri/target/` and fails if the
-program still contains your user folder path, so the installer is safe to
-publish.
+The finished installer is copied to `dist/`. Always build it this way: the
+script ships `vcruntime140.dll`, which `ccusage.exe` needs on a clean PC, and
+fails if the program still contains your user folder path.
+
+### Release a version
+
+1. Set the same version in `package.json`, `src-tauri/Cargo.toml`,
+   `src-tauri/tauri.conf.json` and `../server/src/release.js`.
+2. Build, then publish the installer on GitHub Releases as tag `v<version>`,
+   with the file name that `release.js` links to.
+3. Deploy the server after that. It then offers the new version everywhere.
 
 ## Test
 

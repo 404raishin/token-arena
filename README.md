@@ -1,70 +1,93 @@
-# token-arena
+# Token Arena
 
-A small token usage leaderboard for friend groups, across the AI coding tools
-ccusage can read (Claude Code, Codex, OpenCode, Antigravity and more).
-Own code; ccclub is a design reference only.
+A token usage leaderboard for friend groups. It counts what the AI coding tools
+on your computer used (Claude Code, Codex, OpenCode, Antigravity and everything
+else [ccusage](https://github.com/ccusage/ccusage) can read) and ranks the group
+by tokens, by tokens without cache, or by estimated cost.
 
-- `cli/`: the command that creates and manages groups, and syncs without Windows. Not on npm. See [cli/README.md](cli/README.md).
-- `desktop/`: Windows tray app for friends: paste an invite link, done. See [desktop/README.md](desktop/README.md).
-- `server/`: Hono API and board page for Vercel with Upstash Redis.
-- `test/`: end-to-end tests.
+**Invited by a friend?** Open the invite link on a Windows PC. The page has the
+download and the steps.
 
-## Local development
+**Private by design:** only dates, tool names, model names, token counts and
+estimated cost leave your computer, never prompts, replies or code. Anyone who
+has a group's board link can see that board. Details are on the server's
+`/privacy` page.
 
-Needs Node 22.12+ and Docker.
+| Folder | What it is |
+| --- | --- |
+| [desktop/](desktop/README.md) | Windows tray app: paste an invite link, done |
+| [cli/](cli/README.md) | Command line: creates and manages groups, and syncs on any system |
+| `server/` | Hono API and web board for Vercel with Upstash Redis |
+| `test/` | Tests |
 
-```sh
-npm run setup
-docker compose -f test/docker-compose.yml up -d
-npm test
-node --env-file=test/local.env server/dev.js
-docker compose -f test/docker-compose.yml down
-```
-
-## Deploy your own
+## Run your own server
 
 1. `cd server`, then `npx vercel login` and `npx vercel link` (new project).
 2. In the Vercel dashboard open the project, go to Storage, add Upstash Redis
    from the Marketplace and connect it to Production. Leave the variable prefix
-   empty, then check the variable names below appear under Environment Variables.
-3. `npx vercel env add CREATE_KEY production` with a long random value.
+   empty, then check that `KV_REST_API_URL` and `KV_REST_API_TOKEN` (or
+   `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`) appear under
+   Environment Variables.
+3. `npx vercel env add CREATE_KEY production` with a long random value. Whoever
+   has it can create and manage every group on the server.
 4. `npx vercel --prod`.
+5. Recommended: a firewall rule, see below.
+6. Create your group with the [command line](cli/README.md).
 
-`server/vercel.json` names the framework, which a project made from the command
-line does not detect on its own, and runs the function in Singapore (`sin1`).
-Pick the region closest to your Redis database.
+`server/vercel.json` runs the function in Singapore (`sin1`): pick the region
+closest to your database. `server/src/pages.js` tells people where their data is
+kept and `server/src/release.js` names the installer they download: change both
+if you publish your own version. Use the production URL with `--server`, since
+preview URLs may ask for a Vercel login. Redeploy after changing variables.
 
-Use the production URL with `--server`. Preview URLs may require a Vercel login.
-Redeploy after changing environment variables.
+### Protect the free quota
 
-The server reads `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`, or
-`KV_REST_API_URL` / `KV_REST_API_TOKEN`.
+The server allows each address 120 requests a minute, and 20 for joining,
+managing groups and links. It counts in memory, so each running copy of the
+function counts for itself. A rule in Vercel's firewall counts for all copies
+and stops requests before they use your quota. The free plan includes one:
 
-## Publish the CLI
+1. Open the project in the Vercel dashboard, then **Firewall**, **Configure**,
+   **+ New Rule**.
+2. If **Request Path** starts with `/`, then **Rate Limit**: fixed window,
+   60 seconds, 100 requests, key **IP**, action **Too Many Requests (429)**.
+3. **Save Rule**, **Review Changes**, **Publish**.
 
-Not published yet, and the name `token-arena-friends` is unclaimed. Do not print
-or share `npx` commands before it is ours.
+Reading a board takes 3 database commands, however many members it has.
+
+## Limits
+
+50 members a group, 5 computers a member, 5,000 rows an upload (the newest are
+kept). A row is one model of one tool on one day.
+
+## Development
+
+Needs Node 22.12 or newer. The end-to-end tests also need Docker.
 
 ```sh
-cd cli
-npm login
-npm publish
+npm run setup
+npm test                # no Docker needed
+npm run redis:up
+npm run test:e2e        # command line and server with a real Redis
+npm run redis:down
 ```
 
-`tokenarena` on npm is someone else's package, which is why this one is not
-called `token-arena`. Until then, run the command from the repository as
-`node cli/bin/token-arena.js`.
+`node --env-file=test/local.env server/dev.js` runs the server locally, with the
+Redis containers up. For the app, see [desktop/README.md](desktop/README.md).
+GitHub Actions runs the tests on every push.
 
-## API
+### API
 
-| Route | Auth |
+| Route | Needs |
 | --- | --- |
 | `POST /api/groups` | `x-create-key` header |
-| `POST /api/groups/:id/rejoin`, `/remove`, `/invite` | `x-create-key` header |
+| `POST /api/groups/:id/rejoin`, `/remove`, `/invite`, `/rename` | `x-create-key` header |
 | `POST /api/join` | invite code in the body |
 | `PUT /api/usage` | bearer token |
+| `POST /api/devices`, `/api/devices/reset` | bearer token |
+| `POST /api/devices/join` | one-time code in the body |
 | `GET /api/board/:id`, `GET /board/:id` | the random board id |
 
-Anyone with a board link can read that board, but cannot join or upload.
-There is no rate limiting. To manage members and the invite, see
-[cli/README.md](cli/README.md).
+## License
+
+[MIT](LICENSE). ccusage, which the Windows app includes, has its own MIT license.

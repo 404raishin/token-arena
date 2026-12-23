@@ -36,7 +36,7 @@ The other "not in v1" items are still out.
 - Dry-run payload holds nothing beyond the listed fields.
 
 ## Later, only if wanted
-Auto sync in the CLI, more tools, macOS app.
+Auto sync in the CLI, macOS app, code signing (needs a certificate).
 
 ## Rules
 English only, short comments, keep HANDOFF.md short and current, record changes.
@@ -50,3 +50,15 @@ The owner deploys and publishes.
 - Board: today, 7 days, 30 days and all time, with a figure per tool.
 - App: a TOTAL tab and a switch per tool. The switches filter the viewer's
   screen only; they do not change what is uploaded.
+
+## 0.3.0: rankings, history, several computers
+
+- Rank by all tokens, by tokens without cache, or by cost. Ties go by name.
+- History of 30 days, yesterday's winner, days in a row.
+- One member, up to 5 computers, each with its own token and usage. The board
+  adds them up. Days that are identical on two computers count once (a copied or
+  reinstalled computer).
+- The owner can rename a group, remove or readmit members, change the invite.
+- Request limits, a privacy page, a notice of new versions (no auto-update).
+- Decided against: a Chinese interface (owner, 2026-12-23), reasoning tokens in
+  the totals (ccusage leaves them out and we match it).
