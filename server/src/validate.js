@@ -21,10 +21,21 @@ function object(value, keys, what) {
   return value;
 }
 
+// Alphabets whose letters look alike. A name may use one of them, so nobody can
+// pose as "Alice" with a Cyrillic "A".
+const LOOKALIKES = [/\p{Script=Latin}/u, /\p{Script=Cyrillic}/u, /\p{Script=Greek}/u];
+
 function name(value, max, what) {
-  const s = typeof value === 'string' ? value.normalize('NFC').trim() : '';
-  const ok = s.length <= max && /^[\p{L}\p{N}][\p{L}\p{M}\p{N} _.-]*$/u.test(s);
-  return ok ? s : fail(`${what} must be 1-${max} letters, digits, spaces, _ . -`);
+  // NFKC also turns full-width letters into plain ones.
+  const s = typeof value === 'string' ? value.normalize('NFKC').replace(/ +/g, ' ').trim() : '';
+  const ok =
+    s.length <= max &&
+    /^[\p{L}\p{N}][\p{L}\p{M}\p{N} _.-]*$/u.test(s) &&
+    // Letters that draw nothing, such as the Hangul filler.
+    !/\p{Default_Ignorable_Code_Point}/u.test(s);
+  if (!ok) fail(`${what} must be 1-${max} letters, digits, spaces, _ . -`);
+  if (LOOKALIKES.filter((script) => script.test(s)).length > 1) fail(`${what} mixes alphabets that look alike`);
+  return s;
 }
 
 function timezone(value) {
@@ -51,10 +62,21 @@ export function parseMember(body) {
   return name(object(body, ['name'], 'body').name, 24, 'name');
 }
 
+export function parseRename(body) {
+  return name(object(body, ['groupName'], 'body').groupName, 40, 'group name');
+}
+
+function code(value) {
+  return typeof value === 'string' && /^[0-9a-f]{32}$/.test(value) ? value : fail('code is invalid');
+}
+
 export function parseJoin(body) {
   const b = object(body, ['code', 'name'], 'body');
-  if (typeof b.code !== 'string' || !/^[0-9a-f]{32}$/.test(b.code)) fail('invite code is invalid');
-  return { code: b.code, name: name(b.name, 24, 'name') };
+  return { code: code(b.code), name: name(b.name, 24, 'name') };
+}
+
+export function parseDeviceJoin(body) {
+  return code(object(body, ['code'], 'body').code);
 }
 
 // Names come from local tools: tidy an odd one instead of losing its tokens.

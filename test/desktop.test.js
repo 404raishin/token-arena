@@ -15,7 +15,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(root, 'cli', 'bin', 'token-arena.js');
 const DRIVER = join(root, 'desktop', 'src-tauri', 'target', 'debug', 'examples', 'driver.exe');
 const CCUSAGE = join(root, 'desktop', 'src-tauri', 'binaries', 'ccusage-x86_64-pc-windows-msvc.exe');
-const SERVER = 'http://127.0.0.1:18788';
+const PORT = process.env.TEST_PORT ?? '18788';
+const SERVER = `http://127.0.0.1:${PORT}`;
 const ZONE = 'Asia/Kuala_Lumpur';
 
 let server;
@@ -65,7 +66,7 @@ before(async () => {
   server = spawn(process.execPath, [join(root, 'server', 'dev.js')], {
     env: {
       ...process.env,
-      PORT: '18788',
+      PORT,
       CREATE_KEY: 'test-create-key',
       UPSTASH_REDIS_REST_URL: 'http://127.0.0.1:18079',
       UPSTASH_REDIS_REST_TOKEN: 'local-test-token',

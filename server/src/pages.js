@@ -2,8 +2,7 @@
 // static ones. No scripts anywhere: the pages are served with a CSP that has
 // only inline styles.
 import { html, raw } from 'hono/html';
-
-export const DOWNLOAD_URL = 'https://github.com/404raishin/token-arena/releases/latest';
+import { DOWNLOAD_URL } from './release.js';
 
 const CSS = `
 /* Same token names and values as desktop/ui/style.css. */
@@ -73,3 +72,16 @@ export const joinPage = () =>
       <a class="button" href="${DOWNLOAD_URL}">Download for Windows</a>
       <p class="note">Only dates, tool names, model names, token counts and estimated cost are uploaded, for all the history on your computer.</p>`,
   );
+
+export const devicePage = () =>
+  page(
+    'Add a computer - Token Arena',
+    html`${brand}
+      <h1>Add this computer</h1>
+      <p class="muted">Paste this page's whole address into the app.</p>`,
+  );
+
+export const privacyPage = () => page('Privacy - Token Arena', html`${brand}<h1>Privacy</h1>`);
+
+export const notFoundPage = (message) =>
+  page('Not found - Token Arena', html`${brand}<h1>${message}</h1>`);
