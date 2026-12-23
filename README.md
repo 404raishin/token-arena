@@ -5,6 +5,20 @@ on your computer used (Claude Code, Codex, OpenCode, Antigravity and everything
 else [ccusage](https://github.com/ccusage/ccusage) can read) and ranks the group
 by tokens, by tokens without cache, or by estimated cost.
 
+<p>
+  <img src="docs/images/app-today.png" width="32%" alt="The app on TODAY: the group's total, usage per tool, and four members ranked by tokens">
+  <img src="docs/images/app-30-days.png" width="32%" alt="The app on 30D: a bar chart of the group's days and a small one for each member">
+  <img src="docs/images/app-settings.png" width="32%" alt="The app's settings: copy an invite, add another computer, start with Windows">
+</p>
+
+<details>
+<summary>The same board on the web</summary>
+<img src="docs/images/web-board.png" width="560" alt="The web board for the last 30 days, with the ranking and the group's daily usage">
+</details>
+
+The names and figures in the pictures are invented. `node docs/screenshots.mjs`
+takes them again after a design change.
+
 **Invited by a friend?** Open the invite link on a Windows PC. The page has the
 download and the steps.
 
