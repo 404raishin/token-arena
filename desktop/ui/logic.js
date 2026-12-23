@@ -36,6 +36,10 @@ export function counted(member, period, hidden) {
   return sum;
 }
 
+// The server tidies names up when joining, this computer keeps what was typed.
+export const sameName = (typed, stored) =>
+  typed.normalize('NFKC').replace(/ +/g, ' ').trim() === stored;
+
 // Highest first, equal figures by name: the same order as on the web board.
 export const ranked = (members, figure) =>
   [...members].sort((a, b) => figure(b) - figure(a) || (a.name < b.name ? -1 : 1));

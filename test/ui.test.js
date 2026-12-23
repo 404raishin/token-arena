@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  counted, dayName, groupSeries, isStale, newer, parseLink, ranked, savedTools, series, usableMetric,
-  weekChange, winner, yesterday,
+  counted, dayName, groupSeries, isStale, newer, parseLink, ranked, sameName, savedTools, series,
+  usableMetric, weekChange, winner, yesterday,
 } from '../desktop/ui/logic.js';
 
 const none = new Set();
@@ -44,6 +44,11 @@ test('ranking: highest first, then the name by plain comparison', () => {
   const members = [['bob', 1], ['Zed', 1], ['\u674e', 1], ['amy', 9]].map(([name, n]) => ({ name, n }));
   assert.deepEqual(ranked(members, (m) => m.n).map((m) => m.name), ['amy', 'Zed', 'bob', '\u674e']);
   assert.equal(members[0].name, 'bob', 'the input keeps its order');
+});
+
+test('the viewer is found under the name the server made of theirs', () => {
+  assert.equal(sameName('\uff21lice   B ', 'Alice B'), true);
+  assert.equal(sameName('alice', 'Alice'), false);
 });
 
 test('history adds up tools and members, without switched-off tools', () => {

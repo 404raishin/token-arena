@@ -46,7 +46,7 @@ header, footer { display: flex; align-items: center; gap: 8px; }
 
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 5px 10px; }
-button:hover:enabled { background: var(--hover); }
+button:hover:enabled:not([aria-disabled="true"]) { background: var(--hover); }
 button:disabled, button[aria-disabled="true"] { cursor: default; color: var(--muted); }
 button:focus-visible, input:focus-visible, pre:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 .icon { width: 30px; height: 28px; padding: 0; font-size: 15px; line-height: 1; }
@@ -121,7 +121,7 @@ input[type="text"] { width: 100%; padding: 9px 10px; border: 1px solid var(--lin
 form label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 12px; letter-spacing: 0; }
 input[type="checkbox"] { width: 14px; height: 14px; accent-color: var(--blue); }
 .primary { padding: 9px; background: var(--text); color: var(--on-strong); font-weight: 700; }
-.primary:hover:enabled { background: var(--strong); }
+.primary:hover:enabled:not([aria-disabled="true"]) { background: var(--strong); }
 .primary[aria-disabled="true"] { background: var(--disabled); color: var(--strong); }
 ::placeholder { color: var(--muted); opacity: 1; }
 .hint { margin-top: -6px; font-size: 11px; overflow-wrap: anywhere; }

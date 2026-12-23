@@ -1,7 +1,7 @@
 // Everything from the server or a friend is written with textContent.
 import {
-  counted, dayName, groupSeries, hasFresh, isStale, newer, parseLink, ranked, savedTools, series,
-  usableMetric, weekChange, winner, yesterday,
+  counted, dayName, groupSeries, hasFresh, isStale, newer, parseLink, ranked, sameName, savedTools,
+  series, usableMetric, weekChange, winner, yesterday,
 } from './logic.js';
 
 const { invoke } = window.__TAURI__.core;
@@ -34,7 +34,7 @@ const short = (by, n) => {
   return n < 1000 ? usd.format(n) : `$${compactNumber.format(n)}`;
 };
 // What stands under a figure: the cost, or the tokens when cost is on top.
-const second = (by, sum) => (by === 'costUSD' ? `${count(sum.tokens)} tokens` : usd.format(sum.costUSD));
+const second = (by, sum, number = count) => (by === 'costUSD' ? `${number(sum.tokens)} tokens` : usd.format(sum.costUSD));
 
 // An error text can come from a server we do not run.
 const plain = (error) => String(error).replace(/\p{Cc}+/gu, ' ').trim();
@@ -145,7 +145,7 @@ function factText(by, stale) {
   if (period === 'today') {
     const name = winner(board.members, by, hidden);
     const day = stale ? `${historyDay(28)}:` : 'yesterday';
-    return `${day} ${full(by, yesterday(days))}${name ? ` · won by ${name}${name === view.name ? ' (you)' : ''}` : ''}`;
+    return `${day} ${full(by, yesterday(days))}${name ? ` · won by ${name}${sameName(view.name, name) ? ' (you)' : ''}` : ''}`;
   }
   const change = period === 'week' ? weekChange(days) : null;
   if (change === null) return '';
@@ -211,7 +211,7 @@ function createRow() {
 
 function updateRow(row, member, rank, by, top) {
   const part = (name) => row.querySelector(`.${name}`);
-  const me = member.name === view.name;
+  const me = sameName(view.name, member.name);
   row.classList.toggle('me', me);
   setText(part('rank'), String(rank));
   setText(part('name'), member.name);
@@ -222,7 +222,7 @@ function updateRow(row, member, rank, by, top) {
   part('streak').hidden = !(member.streak >= 2);
   setText(part('streak'), member.streak >= 2 ? `${member.streak}-day streak` : '');
   setText(part('main'), full(by, member.shown[by]));
-  setText(part('second'), second(by, member.shown));
+  setText(part('second'), second(by, member.shown, (n) => compactNumber.format(n)));
   part('bar').firstChild.style.setProperty('--share', `${top ? (member.shown[by] / top) * 100 : 0}%`);
   // The small chart covers 30 days, so it belongs to that period.
   const days = period === 'month' ? series(member, by, hidden) : null;
@@ -387,9 +387,16 @@ async function loadBoard() {
   render();
 }
 
+// Showing the window also focuses it, so several events ask at once.
+let opening = null;
+
+function openBoard() {
+  opening ??= loadBoard().finally(() => (opening = null));
+}
+
 // Taking the window back from the taskbar sends no `shown`.
 function catchUp() {
-  if (missed) loadBoard();
+  if (missed) openBoard();
 }
 
 async function attempt(target, action) {
@@ -464,6 +471,10 @@ $('join-form').addEventListener('submit', async (event) => {
     const answer = await invoke('join', { link: $('link').value, name, autostart: $('join-autostart').checked });
     stateShown = ++stateAsked;
     view = answer;
+    // Left over if the app ran on while another group's config was moved away.
+    board = null;
+    boardError = '';
+    settingsOpen = false;
     $('link').value = '';
     readLink();
     render();
@@ -580,7 +591,7 @@ listen('sync', async () => {
   await refresh();
   if (view && !view.syncing) await loadBoard();
 });
-listen('shown', loadBoard);
+listen('shown', openBoard);
 listen('tauri://focus', catchUp);
 document.addEventListener('visibilitychange', catchUp);
 setInterval(render, 30_000);
