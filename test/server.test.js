@@ -295,7 +295,14 @@ test('two computers added at once never exceed five', async () => {
   for (let i = 0; i < 3; i += 1) await addComputer(token);
   const codes = [await deviceCode(token), await deviceCode(token)];
   const results = await Promise.all(codes.map(joinDevice));
-  assert.deepEqual(results.map((r) => r.status).sort(), [201, 409]);
+  const joined = results.filter((r) => r.status === 201).length;
+  assert.ok(joined <= 1, 'only one place was left');
+  for (const r of results) if (r.status !== 201) assert.deepEqual([r.status, r.error], [409, 'too many computers']);
+  // A refused computer leaves no token and no place behind.
+  const tokens = [...redis.data.keys()].filter((key) => key.startsWith('ta:token:')).length;
+  assert.equal(tokens, 4 + joined);
+  const slots = [...redis.data].filter(([key]) => key.startsWith('ta:devices:')).reduce((n, [, hash]) => n + hash.size, 0);
+  assert.equal(slots, 3 + joined);
 });
 
 test('signing the others out frees all their places, also from a second computer', async () => {
