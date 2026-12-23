@@ -1,5 +1,5 @@
 {
-  "name": "token-arena",
+  "name": "token-arena-friends",
   "version": "0.1.0",
   "description": "A small Claude Code and Codex token usage leaderboard for friend groups",
   "type": "module",

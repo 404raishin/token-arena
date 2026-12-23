@@ -10,10 +10,12 @@
 
 ## Next
 - Owner deploys `server/` and publishes `cli/` (see README.md). Neither is done.
-- Pick a license before publishing.
+- Pick a license before publishing. Publish before sharing invites.
 
 ## Gotchas
-- Vercel deployment itself is untested; only the local Node server was run.
+- Vercel detection and build are untested: `vercel dev` fails here (no Windows
+  symlink permission). Tests do load the entry file, `server/src/index.js`.
+- npm has `tokenarena` (not ours), so the package is `token-arena-friends`.
 - Real Codex usage is untested: the only local sessions are zero-token imports.
   Synthetic Codex logs, plain and `.zst`, work.
 - "Today" follows the group's time zone, set by its creator.

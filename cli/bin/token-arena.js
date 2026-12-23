@@ -1,7 +1,11 @@
 #!/usr/bin/env node
+import { createRequire } from 'node:module';
 import { parseArgs } from 'node:util';
 import { configPath, readConfig, writeConfig } from '../src/config.js';
 import { collectRows, SYNC_DAYS } from '../src/usage.js';
+
+// The published name, so printed commands stay right if it changes.
+const NPX = `npx ${createRequire(import.meta.url)('../package.json').name}`;
 
 const HELP = `token-arena: a token usage leaderboard for friend groups
 
@@ -84,10 +88,10 @@ async function create(values) {
   console.log(`Created "${data.groupName}" (days follow ${data.timezone}).
 
 Friends join with:
-  npx token-arena join ${data.code} --server ${server} --name <name>
+  ${NPX} join ${data.code} --server ${server} --name <name>
 
 Board: ${boardUrl(config)}
-Next: npx token-arena sync`);
+Next: ${NPX} sync`);
 }
 
 async function join(values, code) {
@@ -106,7 +110,7 @@ async function join(values, code) {
     token: data.token,
   };
   await writeConfig(config);
-  console.log(`Joined "${data.groupName}".\nBoard: ${boardUrl(config)}\nNext: npx token-arena sync`);
+  console.log(`Joined "${data.groupName}".\nBoard: ${boardUrl(config)}\nNext: ${NPX} sync`);
 }
 
 async function sync(values) {

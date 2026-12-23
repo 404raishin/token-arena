@@ -6,9 +6,9 @@ Needs Node 20 or newer. Nothing runs in the background; you sync by hand.
 ## Join a group
 
 ```sh
-npx token-arena join <code> --server https://your-server.example --name yourname
-npx token-arena sync
-npx token-arena board
+npx token-arena-friends join <code> --server https://your-server.example --name yourname
+npx token-arena-friends sync
+npx token-arena-friends board
 ```
 
 ## Create a group
@@ -16,7 +16,7 @@ npx token-arena board
 Needs the server owner's create key in `TOKEN_ARENA_CREATE_KEY`.
 
 ```sh
-npx token-arena create --server https://your-server.example --name yourname --group "My group"
+npx token-arena-friends create --server https://your-server.example --name yourname --group "My group"
 ```
 
 The group uses your time zone for "today". Override it with `--timezone Area/City`.
@@ -27,7 +27,7 @@ Per day, tool and model: input, output, cache write and cache read token counts,
 and an estimated cost. Nothing else from your logs. See the exact payload with:
 
 ```sh
-npx token-arena sync --dry-run
+npx token-arena-friends sync --dry-run
 ```
 
 Usage is read through [ccusage](https://github.com/ccusage/ccusage) (pinned),

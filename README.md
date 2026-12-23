@@ -3,7 +3,7 @@
 A small Claude Code and Codex token usage leaderboard for friend groups.
 Own code; ccclub is a design reference only.
 
-- `cli/`: the `token-arena` command friends run. See [cli/README.md](cli/README.md).
+- `cli/`: the `token-arena` command friends run, published as `token-arena-friends`. See [cli/README.md](cli/README.md).
 - `server/`: Hono API and board page for Vercel with Upstash Redis.
 - `test/`: end-to-end test.
 
@@ -23,7 +23,8 @@ docker compose -f test/docker-compose.yml down
 
 1. `cd server`, then `npx vercel login` and `npx vercel link` (new project).
 2. In the Vercel dashboard open the project, go to Storage, add Upstash Redis
-   from the Marketplace and connect it to Production.
+   from the Marketplace and connect it to Production. Leave the variable prefix
+   empty, then check the variable names below appear under Environment Variables.
 3. `npx vercel env add CREATE_KEY production` with a long random value.
 4. `npx vercel --prod`.
 
@@ -32,6 +33,21 @@ Redeploy after changing environment variables.
 
 The server reads `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`, or
 `KV_REST_API_URL` / `KV_REST_API_TOKEN`.
+
+## Publish the CLI
+
+Publish before you share an invite: until then the package name is unclaimed.
+
+```sh
+cd cli
+npm login
+npm publish
+```
+
+`tokenarena` on npm is someone else's package, which is why this one is not
+called `token-arena`. To rename, edit `name` in `cli/package.json` and the
+`npx` lines in `cli/README.md`. Before publishing, run the command from the
+repository as `node cli/bin/token-arena.js`.
 
 ## API
 
