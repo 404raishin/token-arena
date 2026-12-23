@@ -6,9 +6,10 @@
   key copy is `~/token-arena-create-key.txt`.
 - v2 desktop app in `desktop/` (Tauri 2), with `GET /join` deployed.
 - `npm test`, `npm run test:desktop` and `cargo test` pass.
-- Installed on the owner's machine: picked up the CLI membership, synced on
-  start, closes to tray, relaunch reuses the running copy, the Start with
-  Windows switch adds and removes the startup entry (left off).
+- Checked in the installed app: CLI membership picked up, sync on start and on
+  a `--hidden` launch, Join screen (by the owner, against a local server),
+  close to tray, relaunch reuses the running copy, Copy invite link, the Start
+  with Windows switch (left off).
 - Installer copy: `dist/Token Arena_0.1.0_x64-setup.exe` (not committed).
 
 ## Blocked
@@ -16,8 +17,8 @@
 
 ## Next
 - Owner sends the installer and the invite link (Settings, Copy invite link).
-- Not yet tried: a friend's machine, the Join screen in the installed app (the
-  same code passed against the local server), a Windows restart with autostart.
+- Not yet confirmed: the tray menu's Quit, the 15-minute timer, a friend's
+  machine, a Windows restart with autostart.
 - `cli/` is still not on npm, so printed `npx` lines do not work. Friends using
   the app do not need it. Pick a license before publishing.
 
