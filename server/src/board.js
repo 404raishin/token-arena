@@ -5,23 +5,30 @@ export const RANGES = [
   { key: 'today', label: 'Today', days: 1 },
   { key: 'week', label: 'Last 7 days', days: 7 },
   { key: 'month', label: 'Last 30 days', days: 30 },
+  { key: 'total', label: 'All time', days: null },
 ];
+
+const LABELS = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', antigravity: 'Antigravity', dsh: 'DeepSeek Harness' };
+export const toolLabel = (id) => LABELS[id] ?? id;
 
 export function buildBoard(group, members, now = new Date()) {
   const today = todayIn(group.timezone, now);
   const totals = (days, span) => {
-    const since = addDays(today, 1 - span);
-    let tokens = 0;
-    let costUSD = 0;
+    const since = span ? addDays(today, 1 - span) : '';
+    const sum = { tokens: 0, costUSD: 0, tools: {} };
     for (const [field, rows] of Object.entries(days)) {
       const date = field.slice(0, 10);
       if (date < since || date > today) continue;
+      const tool = (sum.tools[field.slice(11)] ??= { tokens: 0, costUSD: 0 });
       for (const r of rows) {
-        tokens += r.inputTokens + r.outputTokens + r.cacheCreationTokens + r.cacheReadTokens;
-        costUSD += r.costUSD;
+        const tokens = r.inputTokens + r.outputTokens + r.cacheCreationTokens + r.cacheReadTokens;
+        for (const into of [sum, tool]) {
+          into.tokens += tokens;
+          into.costUSD += r.costUSD;
+        }
       }
     }
-    return { tokens, costUSD };
+    return sum;
   };
   return {
     groupName: group.name,
@@ -38,6 +45,13 @@ export function buildBoard(group, members, now = new Date()) {
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
+const byTool = (totals) =>
+  Object.entries(totals.tools)
+    .filter(([, t]) => t.tokens > 0)
+    .sort((a, b) => b[1].tokens - a[1].tokens)
+    .map(([id, t]) => `${toolLabel(id)} ${compact.format(t.tokens)}`)
+    .join(' · ');
+
 function table(board, range) {
   const ranked = [...board.members].sort((a, b) => b[range.key].tokens - a[range.key].tokens);
   return html`<section id="${range.key}">
@@ -50,7 +64,7 @@ function table(board, range) {
         ${ranked.map(
           (m, i) => html`<tr>
             <td>${i + 1}</td>
-            <td class="name">${m.name}</td>
+            <td class="name">${m.name}<small>${byTool(m[range.key])}</small></td>
             <td class="n" title="${m[range.key].tokens.toLocaleString('en-US')}">${compact.format(m[range.key].tokens)}</td>
             <td class="n">${usd.format(m[range.key].costUSD)}</td>
           </tr>`,
@@ -81,6 +95,7 @@ export function boardPage(board) {
           th { font-size: 0.85rem; font-weight: 500; }
           .n { text-align: right; }
           .name { overflow-wrap: anywhere; }
+          small { display: block; color: var(--muted); font-size: 0.75rem; }
           footer { margin-top: 2rem; font-size: 0.85rem; }
           ul { padding-left: 1.2rem; }
         </style>

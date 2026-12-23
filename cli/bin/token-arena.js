@@ -2,7 +2,7 @@
 import { createRequire } from 'node:module';
 import { parseArgs } from 'node:util';
 import { configPath, readConfig, writeConfig } from '../src/config.js';
-import { collectRows, SYNC_DAYS } from '../src/usage.js';
+import { collectRows } from '../src/usage.js';
 
 // The published name, so printed commands stay right if it changes.
 const NPX = `npx ${createRequire(import.meta.url)('../package.json').name}`;
@@ -12,7 +12,7 @@ const HELP = `token-arena: a token usage leaderboard for friend groups
   create --server <url> --name <you> [--group <group name>] [--timezone <zone>]
          needs the create key in TOKEN_ARENA_CREATE_KEY (or --key)
   join <code> --server <url> --name <you>
-  sync [--dry-run]     upload the last ${SYNC_DAYS} days of usage
+  sync [--dry-run]     upload your usage from every AI tool found here
   board                show the leaderboard`;
 
 const OPTIONS = {
@@ -126,7 +126,7 @@ async function sync(values) {
     headers: { authorization: `Bearer ${config.token}` },
     body,
   });
-  console.log(`Synced ${stored} rows (last ${SYNC_DAYS} days).\nBoard: ${boardUrl(config)}`);
+  console.log(`Synced ${stored} rows.\nBoard: ${boardUrl(config)}`);
 }
 
 async function board() {
@@ -135,7 +135,7 @@ async function board() {
   const data = await call(config.server, `/api/board/${config.groupId}`);
   const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
   console.log(`${data.groupName}  ${data.today} (${data.timezone})`);
-  for (const [key, label] of [['today', 'Today'], ['week', 'Last 7 days'], ['month', 'Last 30 days']]) {
+  for (const [key, label] of [['today', 'Today'], ['week', 'Last 7 days'], ['month', 'Last 30 days'], ['total', 'All time']]) {
     console.log(`\n${label}`);
     [...data.members]
       .sort((a, b) => b[key].tokens - a[key].tokens)

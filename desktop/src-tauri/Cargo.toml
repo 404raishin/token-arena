@@ -1,6 +1,6 @@
 [package]
 name = "token-arena"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 
 [lib]
@@ -11,8 +11,6 @@ path = "src/lib.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-chrono = "0.4"
-chrono-tz = "0.10"
 serde = { version = "1", features = ["derive"] }
 # float_roundtrip keeps costs identical to what the CLI uploads.
 serde_json = { version = "1", features = ["float_roundtrip"] }

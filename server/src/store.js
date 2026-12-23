@@ -47,16 +47,19 @@ export function createStore(redis) {
     group: (gid) => redis.get(`ta:group:${gid}`),
 
     // Replaces each uploaded day+tool as a whole, so repeat syncs never add up.
-    // Days missing from the upload are kept: local logs get cleaned up.
-    async saveUsage({ gid, uid }, rows, oldestKept) {
+    // Days missing from the upload are kept, and so are stored days older than
+    // `replaceFrom`: local logs get cleaned up.
+    async saveUsage({ gid, uid }, rows, replaceFrom) {
       const key = `ta:usage:${gid}:${uid}`;
-      const fields = { synced: { at: new Date().toISOString() } };
+      const fields = {};
       for (const { date, tool, ...rest } of rows) {
         (fields[`${date}:${tool}`] ??= []).push(rest);
       }
-      await redis.hset(key, fields);
-      const stale = (await redis.hkeys(key)).filter((f) => f !== 'synced' && f.slice(0, 10) < oldestKept);
-      if (stale.length) await redis.hdel(key, ...stale);
+      const stored = new Set(await redis.hkeys(key));
+      for (const field of Object.keys(fields)) {
+        if (field.slice(0, 10) < replaceFrom && stored.has(field)) delete fields[field];
+      }
+      await redis.hset(key, { ...fields, synced: { at: new Date().toISOString() } });
     },
 
     async members(gid) {

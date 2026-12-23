@@ -10,6 +10,10 @@ let view = null;
 let board = null;
 let period = 'today';
 let settingsOpen = false;
+// Tools switched off on this screen. New tools start switched on.
+let hidden = new Set(JSON.parse(localStorage.getItem('hiddenTools') ?? '[]'));
+
+const LABELS = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', antigravity: 'Antigravity', dsh: 'DeepSeek Harness' };
 
 const count = (n) => Math.round(n).toLocaleString('en-US');
 const money = (n) => `$${n.toFixed(2)}`;
@@ -29,27 +33,75 @@ function el(tag, className, text) {
   return node;
 }
 
-function renderBoard() {
-  for (const tab of tabs) tab.setAttribute('aria-selected', String(tab.dataset.period === period));
-  $('group').textContent = `${view.groupName.toUpperCase()} · TOTAL TOKENS`;
-  const members = [...(board?.members ?? [])].sort(
-    (a, b) => b[period].tokens - a[period].tokens || a.name.localeCompare(b.name),
+// One member's figures for the chosen period, counting only the switched-on tools.
+function counted(member) {
+  const sum = { tokens: 0, costUSD: 0 };
+  for (const [id, t] of Object.entries(member[period]?.tools ?? {})) {
+    if (hidden.has(id)) continue;
+    sum.tokens += t.tokens;
+    sum.costUSD += t.costUSD;
+  }
+  return sum;
+}
+
+// The switches list every tool the group has ever used, so none vanishes when
+// the chosen period has nothing for it.
+function renderTools() {
+  const all = new Map();
+  for (const member of board?.members ?? []) {
+    for (const [id, t] of Object.entries(member.total?.tools ?? {})) {
+      if (t.tokens > 0) all.set(id, 0);
+    }
+  }
+  for (const member of board?.members ?? []) {
+    for (const [id, t] of Object.entries(member[period]?.tools ?? {})) {
+      if (all.has(id)) all.set(id, all.get(id) + t.tokens);
+    }
+  }
+  const short = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+  const focused = document.activeElement?.dataset?.tool;
+  $('tools').replaceChildren(
+    ...[...all]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([id, tokens]) => {
+        const chip = el('button', 'chip', LABELS[id] ?? id);
+        chip.type = 'button';
+        chip.dataset.tool = id;
+        chip.setAttribute('aria-pressed', String(!hidden.has(id)));
+        chip.append(el('span', '', short.format(tokens)));
+        chip.addEventListener('click', () => {
+          if (!hidden.delete(id)) hidden.add(id);
+          localStorage.setItem('hiddenTools', JSON.stringify([...hidden]));
+          render();
+        });
+        return chip;
+      }),
   );
-  const sum = (key) => members.reduce((total, m) => total + m[period][key], 0);
+  if (focused) $('tools').querySelector(`[data-tool="${CSS.escape(focused)}"]`)?.focus();
+}
+
+function renderBoard() {
+  renderTools();
+  for (const tab of tabs) tab.setAttribute('aria-selected', String(tab.dataset.period === period));
+  $('group').textContent = `${view.groupName.toUpperCase()} · TOKENS`;
+  const members = (board?.members ?? [])
+    .map((m) => ({ ...m, shown: counted(m) }))
+    .sort((a, b) => b.shown.tokens - a.shown.tokens || a.name.localeCompare(b.name));
+  const sum = (key) => members.reduce((total, m) => total + m.shown[key], 0);
   $('total').textContent = count(sum('tokens'));
   $('cost').textContent = money(sum('costUSD'));
-  const top = members[0]?.[period].tokens || 0;
+  const top = members[0]?.shown.tokens || 0;
   $('members').replaceChildren(
     ...members.map((member, i) => {
       const row = el('li', member.name === view.name ? 'me' : '');
       const who = el('div', 'who', member.name);
       const synced = Date.parse(member.syncedAt);
       who.append(el('small', '', synced ? `synced ${ago(synced)}` : 'not synced yet'));
-      const figures = el('div', 'figures', count(member[period].tokens));
-      figures.append(el('small', '', money(member[period].costUSD)));
+      const figures = el('div', 'figures', count(member.shown.tokens));
+      figures.append(el('small', '', money(member.shown.costUSD)));
       const bar = el('div', 'bar');
       const fill = el('i');
-      fill.style.setProperty('--share', `${top ? (member[period].tokens / top) * 100 : 0}%`);
+      fill.style.setProperty('--share', `${top ? (member.shown.tokens / top) * 100 : 0}%`);
       bar.append(fill);
       row.append(el('span', 'rank', String(i + 1)), who, figures, bar);
       return row;
@@ -179,6 +231,5 @@ listen('sync', async () => {
   if (!view.syncing) await loadBoard();
 });
 listen('shown', loadBoard);
-setInterval(loadBoard, 60_000);
 setInterval(render, 30_000);
 refresh().then(loadBoard);

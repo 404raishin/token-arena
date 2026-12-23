@@ -129,3 +129,10 @@ Rust crates, window size, visual styling.
 
 Rust (rustup) and Microsoft C++ Build Tools with "Desktop development with C++".
 WebView2 is already present on the owner's machine.
+
+## Change in 0.2.0
+
+This replaces "only `claude` and `codex`", the 30 day upload window and the
+board's three periods above: every tool ccusage reports is uploaded with all its
+history, the board adds an all-time period, and the app has a switch per tool
+that filters the viewer's screen only. The server's rules are in `PLAN.md`.

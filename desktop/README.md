@@ -1,6 +1,6 @@
 # Token Arena desktop app
 
-Windows tray app for friends. It reads Claude Code and Codex usage with the
+Windows tray app for friends. It reads the usage of every AI coding tool it finds with the
 bundled `ccusage`, uploads daily totals every 15 minutes while running, and
 shows the group board. It shares `~/.token-arena/config.json` with the CLI.
 
@@ -25,6 +25,9 @@ npm run build
 ```
 
 The installer lands in `src-tauri/target/release/bundle/nsis/`. It carries
+The build keeps Rust crates under
+`src-tauri/target/` and fails if the program still contains your user folder
+path, so the installer is safe to publish. It also copies
 `vcruntime140.dll` from the build tools, which `ccusage.exe` needs on a clean PC.
 
 ## Test

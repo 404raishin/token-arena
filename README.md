@@ -1,6 +1,7 @@
 # token-arena
 
-A small Claude Code and Codex token usage leaderboard for friend groups.
+A small token usage leaderboard for friend groups, across the AI coding tools
+ccusage can read (Claude Code, Codex, OpenCode, Antigravity and more).
 Own code; ccclub is a design reference only.
 
 - `cli/`: the `token-arena` command friends run, published as `token-arena-friends`. See [cli/README.md](cli/README.md).

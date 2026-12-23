@@ -76,6 +76,21 @@ function codexLog(home, id, daysAgo, model, input) {
   writeFileSync(join(dir, `rollout-${at.slice(0, 19).replaceAll(':', '-')}-${id}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
 }
 
+function openCodeLog(home, id, daysAgo, input) {
+  const dir = join(home, '.local', 'share', 'opencode', 'storage', 'message', `ses_${id}`);
+  mkdirSync(dir, { recursive: true });
+  const message = {
+    id: `msg_${id}`,
+    sessionID: `ses_${id}`,
+    role: 'assistant',
+    time: { created: ago(daysAgo).getTime() },
+    modelID: 'claude-sonnet-4-5-20250929',
+    providerID: 'anthropic',
+    tokens: { input, output: 20, reasoning: 0, cache: { read: 5, write: 0 } },
+  };
+  writeFileSync(join(dir, `msg_${id}.json`), JSON.stringify(message));
+}
+
 function makeHome() {
   return mkdtempSync(join(tmpdir(), 'token-arena-home-'));
 }
@@ -85,6 +100,10 @@ function envFor(home, extra = {}) {
   delete env.CLAUDE_CONFIG_DIR;
   delete env.CODEX_HOME;
   delete env.XDG_CONFIG_HOME;
+  delete env.XDG_DATA_HOME;
+  // Some tools keep logs under AppData: keep the real ones out of the test.
+  env.APPDATA = join(home, 'AppData', 'Roaming');
+  env.LOCALAPPDATA = join(home, 'AppData', 'Local');
   if (!extra.TOKEN_ARENA_CREATE_KEY) delete env.TOKEN_ARENA_CREATE_KEY;
   return env;
 }
@@ -106,11 +125,11 @@ async function ok(home, args, extra) {
 
 // Independent count: the per-tool ccusage reports, not the one the CLI reads.
 async function ccusageTotals(home, days) {
-  const since = dayInZone(Date.now() - (days - 1) * 86_400_000);
+  const since = days ? ['--since', dayInZone(Date.now() - (days - 1) * 86_400_000).replaceAll('-', '')] : [];
   let tokens = 0;
   let costUSD = 0;
-  for (const tool of ['claude', 'codex']) {
-    const args = [CCUSAGE, tool, 'daily', '--json', '--since', since.replaceAll('-', ''), '--timezone', ZONE];
+  for (const tool of ['claude', 'codex', 'opencode']) {
+    const args = [CCUSAGE, tool, 'daily', '--json', ...since, '--timezone', ZONE];
     const { totals } = JSON.parse((await run(process.execPath, args, { env: envFor(home) })).stdout);
     tokens += totals.totalTokens;
     costUSD += totals.totalCost ?? totals.costUSD;
@@ -134,7 +153,7 @@ async function assertBoardMatchesCcusage() {
   const board = await getBoard();
   for (const [name, home] of [['alice', alice], ['123', bob]]) {
     const member = board.members.find((m) => m.name === name);
-    for (const [range, days] of [['today', 1], ['week', 7], ['month', 30]]) {
+    for (const [range, days] of [['today', 1], ['week', 7], ['month', 30], ['total', 0]]) {
       const expected = await ccusageTotals(home, days);
       assert.equal(member[range].tokens, expected.tokens, `${name} ${range} tokens`);
       assert.ok(Math.abs(member[range].costUSD - expected.costUSD) < 1e-9, `${name} ${range} cost`);
@@ -170,6 +189,7 @@ before(async () => {
   claudeLog(bob, 'b-3', 3, 7000);
   codexLog(bob, 'b-codex-today', 0, 'gpt-5.1-codex-mini', 900);
   codexLog(bob, 'b-codex-15', 15, 'gpt-5.1-codex', 500);
+  openCodeLog(bob, 'b-open', 0, 300);
 });
 
 after(() => {
@@ -225,6 +245,26 @@ test('create, join, sync twice, board matches ccusage', async () => {
   assert.ok(!body.includes(code), 'board page must not leak the invite code');
 });
 
+test('every tool reaches the board, and history outside 30 days stays', async () => {
+  const board = await getBoard();
+  const bobRow = board.members.find((m) => m.name === '123');
+  assert.deepEqual(Object.keys(bobRow.total.tools).sort(), ['claude', 'codex', 'opencode']);
+  const aliceRow = board.members.find((m) => m.name === 'alice');
+  assert.ok(aliceRow.total.tokens > aliceRow.month.tokens, 'the 40 day old log counts in total only');
+
+  // A later, smaller reading of an old day (cleaned-up logs) changes nothing.
+  const old = dayInZone(Date.now() - 40 * 86_400_000);
+  const row = { date: old, tool: 'claude', model: 'claude-sonnet-4-5-20250929', inputTokens: 1, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, costUSD: 0 };
+  const res = await fetch(`${SERVER}/api/usage`, {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${config(alice).token}` },
+    body: JSON.stringify({ rows: [row] }),
+  });
+  assert.equal(res.status, 200);
+  const after = (await getBoard()).members.find((m) => m.name === 'alice');
+  assert.equal(after.total.tokens, aliceRow.total.tokens);
+});
+
 test('a later sync replaces totals', async () => {
   claudeLog(alice, 'a-today', 0, 5000);
   await ok(alice, ['sync']);
@@ -268,9 +308,9 @@ test('server rejects bad requests', async () => {
   assert.equal(await send('PUT', '/api/usage', '{"rows":[]}'), 401);
   assert.equal(await send('PUT', '/api/usage', '{"rows":[]}', { authorization: `Bearer ${'0'.repeat(64)}` }), 401);
   assert.equal(await send('PUT', '/api/usage', 'not json', auth), 400);
-  assert.equal(await statusOfBig('x'.repeat(300 * 1024)), 413);
+  assert.equal(await statusOfBig('x'.repeat(2 * 1024 * 1024 + 1024)), 413);
   assert.equal(await upload([{ ...row, project: 'x' }]), 400);
-  assert.equal(await upload([{ ...row, tool: 'other' }]), 400);
+  assert.equal(await upload([{ ...row, tool: 'Bad:Tool' }]), 400);
   assert.equal(await upload([{ ...row, inputTokens: -1 }]), 400);
   assert.equal(await upload([{ ...row, inputTokens: '1' }]), 400);
   assert.equal(await upload([{ ...row, date: '2000-01-01' }]), 400);

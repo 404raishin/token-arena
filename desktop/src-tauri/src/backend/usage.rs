@@ -1,11 +1,10 @@
 //! Reads local usage through the bundled ccusage. Mirrors cli/src/usage.js:
 //! only the fields of `Row` ever leave this module.
-use chrono::{Days, NaiveDate, Utc};
-use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use std::{path::Path, process::Command};
 
-pub const SYNC_DAYS: u64 = 30;
+/// The server's limit. A longer history keeps its newest rows.
+const MAX_ROWS: usize = 5000;
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -57,25 +56,12 @@ struct Model {
     cost: f64,
 }
 
-/// First day of the sync window in the group's time zone.
-pub fn since(timezone: &str, today_utc: chrono::DateTime<Utc>) -> Result<NaiveDate, String> {
-    let zone: Tz = timezone.parse().map_err(|_| format!("unknown time zone {timezone}"))?;
-    today_utc
-        .with_timezone(&zone)
-        .date_naive()
-        .checked_sub_days(Days::new(SYNC_DAYS - 1))
-        .ok_or_else(|| "date out of range".to_string())
-}
-
 pub fn parse_report(json: &[u8]) -> Result<Vec<Row>, String> {
     let report: Report =
         serde_json::from_slice(json).map_err(|e| format!("unexpected ccusage output: {e}"))?;
     let mut rows: Vec<Row> = Vec::new();
     for day in report.daily {
         for agent in day.agents {
-            if agent.agent != "claude" && agent.agent != "codex" {
-                continue;
-            }
             for m in agent.model_breakdowns {
                 let seen = rows
                     .iter_mut()
@@ -102,14 +88,16 @@ pub fn parse_report(json: &[u8]) -> Result<Vec<Row>, String> {
             }
         }
     }
+    rows.sort_by(|a, b| b.date.cmp(&a.date));
+    rows.truncate(MAX_ROWS);
     Ok(rows)
 }
 
 pub fn collect(ccusage: &Path, timezone: &str) -> Result<Payload, String> {
-    let since = since(timezone, Utc::now())?.format("%Y-%m-%d").to_string();
     let mut command = Command::new(ccusage);
     command
-        .args(["daily", "--json", "--by-agent", "--since", &since, "--timezone", timezone])
+        // No --since: every tool's whole history, so the board can show all time.
+        .args(["daily", "--json", "--by-agent", "--timezone", timezone])
         // Run from home so a ccusage config in the current folder is not picked up.
         .current_dir(super::config::home()?)
         .env("DO_NOT_TRACK", "1");
@@ -138,7 +126,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_claude_and_codex_and_merges_duplicates() {
+    fn keeps_every_tool_and_merges_duplicates() {
         let json = format!(
             r#"{{"daily":[{{"period":"2026-01-02","agents":[
               {{"agent":"claude","modelBreakdowns":[{a},{b}]}},
@@ -148,21 +136,14 @@ mod tests {
             c = model("other", 100),
         );
         let rows = parse_report(json.as_bytes()).unwrap();
-        assert_eq!(rows.len(), 1);
+        assert_eq!(rows.len(), 2);
         assert_eq!((rows[0].input_tokens, rows[0].output_tokens, rows[0].cost_usd), (15, 4, 1.0));
+        assert_eq!(rows[1].tool, "opencode");
     }
 
     #[test]
     fn a_missing_field_is_an_error() {
         let json = br#"{"daily":[{"period":"2026-01-02","agents":[{"agent":"claude","modelBreakdowns":[{"modelName":"m"}]}]}]}"#;
         assert!(parse_report(json).unwrap_err().contains("unexpected ccusage output"));
-    }
-
-    #[test]
-    fn window_follows_the_group_time_zone() {
-        // 20:00 UTC on 31 Jan is already 1 Feb in Kuala Lumpur.
-        let now = "2026-01-31T20:00:00Z".parse().unwrap();
-        assert_eq!(since("Asia/Kuala_Lumpur", now).unwrap().to_string(), "2026-01-03");
-        assert_eq!(since("UTC", now).unwrap().to_string(), "2026-01-02");
     }
 }

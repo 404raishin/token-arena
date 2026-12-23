@@ -6,9 +6,12 @@ import { addDays, todayIn } from './dates.js';
 import { createStore, sha256 } from './store.js';
 import { Invalid, parseCreate, parseJoin, parseUpload } from './validate.js';
 
-export const MAX_BODY_BYTES = 256 * 1024;
-// The board shows 30 days. One extra day of slack covers midnight and clock drift.
-const KEEP_DAYS = 31;
+export const MAX_BODY_BYTES = 2 * 1024 * 1024;
+// History is kept for the all-time total, back to this date.
+const OLDEST_DATE = '2020-01-01';
+// Days older than this are only added, never replaced: by then the tools have
+// started deleting logs, and a re-read would shrink the day.
+const REPLACE_DAYS = 30;
 
 const joinPage = `<!doctype html>
 <html lang="en">
@@ -18,11 +21,11 @@ const joinPage = `<!doctype html>
 <style>body{font:16px/1.6 system-ui,sans-serif;max-width:30rem;margin:3rem auto;padding:0 1rem;background:#070707;color:#ececec}</style>
 <h1>You are invited</h1>
 <ol>
-<li>Get the Token Arena installer (Windows) from whoever invited you.</li>
+<li><a href="https://github.com/404raishin/token-arena/releases/latest" style="color:#8ab4f8">Download Token Arena</a> for Windows and run it.</li>
 <li>Open the app and paste this page's whole address into <b>Invite link</b>.</li>
 <li>Type your name and press <b>Join</b>.</li>
 </ol>
-<p>Only dates, tool names, model names, token counts and estimated cost are uploaded.</p>
+<p>Only dates, tool names, model names, token counts and estimated cost are uploaded, for all the history on your computer.</p>
 </html>`;
 
 export function createRoutes({ redis, createKey }) {
@@ -80,9 +83,8 @@ export function createRoutes({ redis, createKey }) {
     if (!who) return c.json({ error: 'not authorized' }, 401);
     const { timezone } = await store.group(who.gid);
     const today = todayIn(timezone);
-    const oldest = addDays(today, -KEEP_DAYS);
-    const rows = parseUpload(await json(c), { oldest, newest: addDays(today, 1) });
-    await store.saveUsage(who, rows, oldest);
+    const rows = parseUpload(await json(c), { oldest: OLDEST_DATE, newest: addDays(today, 1) });
+    await store.saveUsage(who, rows, addDays(today, 1 - REPLACE_DAYS));
     return c.json({ stored: rows.length });
   });
 

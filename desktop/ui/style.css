@@ -60,6 +60,12 @@ main::-webkit-scrollbar, pre::-webkit-scrollbar { width: 0; height: 0; }
 .hero { padding: 4px 2px 2px; }
 .total { font: 700 38px/1.15 "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; margin: 6px 0 2px; user-select: text; }
 
+#tools { display: flex; flex-wrap: wrap; gap: 4px; flex: none; }
+#tools:empty { display: none; }
+.chip { display: inline-flex; gap: 6px; padding: 3px 9px; border-radius: 999px; font-size: 11px; }
+.chip span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.chip[aria-pressed="false"] { background: transparent; color: var(--muted); border-style: dashed; text-decoration: line-through; }
+
 ol { list-style: none; }
 li { display: grid; grid-template-columns: 20px 1fr auto; gap: 2px 8px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--divider); }
 .rank { color: var(--muted); }

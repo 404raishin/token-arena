@@ -7,21 +7,8 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 const ccusage = createRequire(import.meta.url).resolve('ccusage/src/cli.js');
-const TOOLS = new Set(['claude', 'codex']);
-
-export const SYNC_DAYS = 30;
-
-export function since(timezone, now = new Date()) {
-  const today = new Intl.DateTimeFormat('en-CA', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(now);
-  const d = new Date(`${today}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() - (SYNC_DAYS - 1));
-  return d.toISOString().slice(0, 10);
-}
+// The server's limit. A longer history keeps its newest rows.
+const MAX_ROWS = 5000;
 
 function toRow(date, tool, m) {
   const row = {
@@ -41,7 +28,8 @@ function toRow(date, tool, m) {
 }
 
 export async function collectRows(timezone) {
-  const args = [ccusage, 'daily', '--json', '--by-agent', '--since', since(timezone), '--timezone', timezone];
+  // No --since: every tool's whole history, so the board can show all time.
+  const args = [ccusage, 'daily', '--json', '--by-agent', '--timezone', timezone];
   const { stdout } = await run(process.execPath, args, {
     // Run from home so a ccusage config in the current folder is not picked up.
     cwd: homedir(),
@@ -56,7 +44,6 @@ export async function collectRows(timezone) {
   for (const day of report.daily) {
     if (!Array.isArray(day.agents)) throw new Error('unexpected ccusage output: no per-agent list');
     for (const agent of day.agents) {
-      if (!TOOLS.has(agent.agent)) continue;
       for (const m of agent.modelBreakdowns) {
         const row = toRow(day.period, agent.agent, m);
         const key = JSON.stringify([row.date, row.tool, row.model]);
@@ -66,5 +53,5 @@ export async function collectRows(timezone) {
       }
     }
   }
-  return [...rows.values()];
+  return [...rows.values()].sort((a, b) => b.date.localeCompare(a.date)).slice(0, MAX_ROWS);
 }

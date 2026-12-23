@@ -1,8 +1,9 @@
 // All input checks. Each parser returns the clean value or throws Invalid.
 export class Invalid extends Error {}
 
-export const MAX_ROWS = 1000;
-const TOOLS = new Set(['claude', 'codex']);
+export const MAX_ROWS = 5000;
+// ccusage's name for a tool. No colon: it is part of a `{date}:{tool}` field.
+const TOOL = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const COUNTS = ['inputTokens', 'outputTokens', 'cacheCreationTokens', 'cacheReadTokens'];
 const ROW_KEYS = ['date', 'tool', 'model', ...COUNTS, 'costUSD'];
 
@@ -58,7 +59,7 @@ function row(value, oldest, newest) {
     !Number.isNaN(Date.parse(d)) &&
     new Date(d).toISOString().startsWith(d);
   if (!realDate || d < oldest || d > newest) fail(`date must be between ${oldest} and ${newest}`);
-  if (!TOOLS.has(r.tool)) fail('tool must be claude or codex');
+  if (typeof r.tool !== 'string' || !TOOL.test(r.tool)) fail('tool is invalid');
   if (typeof r.model !== 'string' || !/^[^\p{C}]{1,128}$/u.test(r.model)) fail('model is invalid');
   for (const k of COUNTS) {
     if (!Number.isSafeInteger(r[k]) || r[k] < 0 || r[k] > 1e13) fail(`${k} is invalid`);

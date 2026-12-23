@@ -1,6 +1,7 @@
 # token-arena
 
-A small Claude Code and Codex token usage leaderboard for friend groups.
+A small AI coding tool token usage leaderboard for friend groups: Claude Code,
+Codex, OpenCode, Antigravity and anything else ccusage can read.
 Needs Node 20 or newer. Nothing runs in the background; you sync by hand.
 
 ## Join a group
@@ -38,5 +39,7 @@ estimate cost.
 
 - Your membership lives in `~/.token-arena/config.json`. It holds your token, so keep it private.
 - One membership per machine. To switch groups, delete that file.
-- Each sync replaces your last 30 days, so syncing twice never double counts.
+- A sync uploads all the history still on your computer. The last 30 days are
+  replaced each time, so syncing twice never double counts. Older days are only
+  added, because the tools delete old logs.
 - Do not copy the config to a second machine: the two would overwrite each other.

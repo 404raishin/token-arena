@@ -11,8 +11,9 @@
     <span class="logo" data-tauri-drag-region aria-hidden="true"><i></i><i></i><i></i></span>
     <nav id="tabs" role="tablist" hidden>
       <button type="button" role="tab" data-period="today">TODAY</button>
-      <button type="button" role="tab" data-period="week">7 DAYS</button>
-      <button type="button" role="tab" data-period="month">30 DAYS</button>
+      <button type="button" role="tab" data-period="week">7D</button>
+      <button type="button" role="tab" data-period="month">30D</button>
+      <button type="button" role="tab" data-period="total">TOTAL</button>
     </nav>
     <span class="spacer" data-tauri-drag-region></span>
     <button type="button" class="icon" id="minimize" aria-label="Minimize">&#8211;</button>
@@ -33,7 +34,7 @@
       <button type="submit" class="primary" id="join-button">Join</button>
       <p class="error" id="join-error" role="alert"></p>
     </form>
-    <p class="note">Only dates, tool names, model names, token counts and estimated cost are uploaded. Never prompts, code or file names.</p>
+    <p class="note">Only dates, tool names, model names, token counts and estimated cost are uploaded, for all your AI tools and their history. Never prompts, code or file names.</p>
   </main>
 
   <main id="board" hidden>
@@ -42,6 +43,7 @@
       <div class="total" id="total">0</div>
       <div class="muted" id="cost">$0.00</div>
     </section>
+    <div id="tools" role="group" aria-label="Tools counted on this screen"></div>
     <ol id="members"></ol>
     <p class="muted" id="empty" hidden>No usage yet.</p>
     <p class="error" id="board-error" role="alert"></p>
@@ -58,6 +60,7 @@
     </div>
     <p class="muted" id="who"></p>
     <p class="note">Closing the window keeps Token Arena in the tray, where it syncs every 15 minutes. Right-click the tray icon to quit.</p>
+    <p class="note">Switching a tool off on the board only changes your screen. It is still uploaded.</p>
     <p class="error" id="settings-error" role="alert"></p>
   </main>
 

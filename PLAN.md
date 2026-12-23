@@ -4,7 +4,7 @@ A small token usage leaderboard for friend groups. Own code; ccclub is a design 
 If any upstream code is copied, keep its MIT notice for that part.
 
 ## Scope (v1)
-- Claude Code and Codex only.
+- Claude Code and Codex only. (Changed in 0.2.0, see the end of this file.)
 - Commands: `create`, `join <code>`, `sync`, `board`.
 - Web: one board page per group (today, 7 days, 30 days).
 - Friends use the owner's server; others deploy their own.
@@ -41,3 +41,12 @@ Auto sync in the CLI, more tools, macOS app.
 ## Rules
 English only, short comments, keep HANDOFF.md short and current, record changes.
 The owner deploys and publishes.
+
+## 0.2.0: every tool and all-time totals
+
+- Upload every tool ccusage reports, with all the history still on the machine.
+- The server keeps days it already has when they are older than 30 days,
+  because the tools delete old logs and a re-read would shrink them.
+- Board: today, 7 days, 30 days and all time, with a figure per tool.
+- App: a TOTAL tab and a switch per tool. The switches filter the viewer's
+  screen only; they do not change what is uploaded.
