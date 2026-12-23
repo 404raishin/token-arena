@@ -4,9 +4,16 @@ use std::time::Duration;
 use ureq::tls::{RootCerts, TlsConfig};
 use url::{Host, Url};
 
+/// A longer reason from a server would not fit the window.
+const MAX_REASON: usize = 200;
+
 /// https, or http on this machine only. Returns the URL without a trailing slash.
 pub fn server_url(value: &str) -> Result<String, String> {
     let url = Url::parse(value).map_err(|_| "that is not a web address".to_string())?;
+    // `https://known-site@other-site` misleads whoever reads the link.
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("a web address with a user name or password in it is not accepted".to_string());
+    }
     let local = match url.host() {
         Some(Host::Domain(d)) => d == "localhost",
         Some(Host::Ipv4(ip)) => ip.is_loopback(),
@@ -19,15 +26,38 @@ pub fn server_url(value: &str) -> Result<String, String> {
     Ok(format!("{}{}", url.origin().ascii_serialization(), url.path().trim_end_matches('/')))
 }
 
-/// `https://server/join#<code>` into the server address and the code.
-pub fn parse_invite(link: &str) -> Result<(String, String), String> {
+/// The host name alone, for display.
+pub fn host(server: &str) -> String {
+    Url::parse(server).ok().and_then(|url| url.host_str().map(str::to_string)).unwrap_or_default()
+}
+
+/// What the server uses for group ids and codes.
+pub fn is_id(value: &str) -> bool {
+    value.len() == 32 && value.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Link {
+    pub server: String,
+    pub code: String,
+    /// Adds a computer to an existing member, instead of a new member.
+    pub device: bool,
+}
+
+/// `https://server/join#<code>` from a friend, or `https://server/device#<code>`
+/// from another computer of the same member.
+pub fn parse_link(link: &str) -> Result<Link, String> {
     let bad = || "paste the whole invite link, like https://.../join#code".to_string();
     let (address, code) = link.trim().split_once('#').ok_or_else(bad)?;
-    let server = address.trim_end_matches('/').strip_suffix("/join").ok_or_else(bad)?;
-    if code.len() != 32 || !code.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+    let address = address.trim_end_matches('/');
+    let (server, device) = match address.strip_suffix("/join") {
+        Some(server) => (server, false),
+        None => (address.strip_suffix("/device").ok_or_else(bad)?, true),
+    };
+    if !is_id(code) {
         return Err(bad());
     }
-    Ok((server_url(server)?, code.to_string()))
+    Ok(Link { server: server_url(server)?, code: code.to_string(), device })
 }
 
 fn agent() -> ureq::Agent {
@@ -52,6 +82,7 @@ fn read(server: &str, sent: Result<ureq::http::Response<ureq::Body>, ureq::Error
         Some(data) if status.is_success() => Ok(data),
         data => {
             let reason = data.as_ref().and_then(|d| d["error"].as_str()).unwrap_or("not a token-arena server");
+            let reason = super::clean(reason, MAX_REASON);
             Err(format!("server said {}: {reason}", status.as_u16()))
         }
     }
@@ -60,6 +91,25 @@ fn read(server: &str, sent: Result<ureq::http::Response<ureq::Body>, ureq::Error
 pub fn join(server: &str, code: &str, name: &str) -> Result<Value, String> {
     let body = json!({ "code": code, "name": name });
     read(server, agent().post(format!("{server}/api/join")).send_json(&body))
+}
+
+pub fn join_device(server: &str, code: &str) -> Result<Value, String> {
+    read(server, agent().post(format!("{server}/api/devices/join")).send_json(json!({ "code": code })))
+}
+
+/// Asks for a one-time code for another computer of this member.
+pub fn device_code(server: &str, token: &str) -> Result<String, String> {
+    let request = agent().post(format!("{server}/api/devices")).header("authorization", format!("Bearer {token}"));
+    let reply = read(server, request.send_empty())?;
+    let code = reply["code"].as_str().filter(|code| is_id(code));
+    code.map(str::to_string).ok_or_else(|| "unexpected server reply".to_string())
+}
+
+/// Returns how many other computers lost their access.
+pub fn sign_out_others(server: &str, token: &str) -> Result<u64, String> {
+    let request =
+        agent().post(format!("{server}/api/devices/reset")).header("authorization", format!("Bearer {token}"));
+    read(server, request.send_empty())?["signedOut"].as_u64().ok_or_else(|| "unexpected server reply".to_string())
 }
 
 pub fn upload(server: &str, token: &str, body: &str) -> Result<Value, String> {
@@ -80,23 +130,52 @@ mod tests {
 
     const CODE: &str = "0123456789abcdef0123456789abcdef";
 
+    fn link(server: &str, device: bool) -> Link {
+        Link { server: server.into(), code: CODE.into(), device }
+    }
+
     #[test]
-    fn reads_an_invite_link() {
-        let link = format!("  https://arena.example/join#{CODE} ");
-        assert_eq!(parse_invite(&link).unwrap(), ("https://arena.example".into(), CODE.into()));
-        let local = format!("http://127.0.0.1:8787/join#{CODE}");
-        assert_eq!(parse_invite(&local).unwrap().0, "http://127.0.0.1:8787");
+    fn reads_both_kinds_of_link() {
+        for (text, want) in [
+            (format!("  https://arena.example/join#{CODE} "), link("https://arena.example", false)),
+            (format!("http://127.0.0.1:8787/join/#{CODE}"), link("http://127.0.0.1:8787", false)),
+            (format!("https://arena.example/device#{CODE}"), link("https://arena.example", true)),
+            (format!("https://arena.example/sub/device#{CODE}"), link("https://arena.example/sub", true)),
+        ] {
+            assert_eq!(parse_link(&text).unwrap(), want, "{text}");
+        }
     }
 
     #[test]
     fn refuses_bad_links() {
         for link in [
             format!("http://arena.example/join#{CODE}"),
+            format!("http://arena.example/device#{CODE}"),
             format!("https://arena.example/board#{CODE}"),
+            format!("https://arena.example/join?x=1#{CODE}"),
+            format!("https://user@arena.example/join#{CODE}"),
+            format!("https://user:secret@arena.example/device#{CODE}"),
+            format!("https://:secret@arena.example/join#{CODE}"),
+            format!("https://arena.example/join#{}", CODE.to_uppercase()),
             "https://arena.example/join#short".to_string(),
             CODE.to_string(),
         ] {
-            assert!(parse_invite(&link).is_err(), "{link}");
+            assert!(parse_link(&link).is_err(), "{link}");
         }
+    }
+
+    #[test]
+    fn shows_only_the_host_name() {
+        assert_eq!(host("https://arena.example/sub"), "arena.example");
+        assert_eq!(host("http://127.0.0.1:8787"), "127.0.0.1");
+    }
+
+    #[test]
+    fn a_server_error_is_cleaned_and_cut() {
+        let body = json!({ "error": format!("no\n\u{1b}[2Jway {}", "x".repeat(500)) }).to_string();
+        let response = ureq::http::Response::builder().status(409).body(ureq::Body::builder().data(body)).unwrap();
+        let error = read("https://arena.example", Ok(response)).unwrap_err();
+        assert!(error.starts_with("server said 409: no [2Jway xxx"), "{error}");
+        assert!(error.len() < 230);
     }
 }

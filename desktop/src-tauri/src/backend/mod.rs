@@ -1,49 +1,178 @@
 //! Everything that does not need a window.
 pub mod api;
 pub mod config;
+pub mod log;
 pub mod usage;
 
+use config::Config;
 use std::path::Path;
 
-pub fn join(link: &str, name: &str) -> Result<config::Config, String> {
+pub struct Synced {
+    pub stored: u64,
+    pub skipped: u64,
+}
+
+/// One line of plain text, for words that come from a server or another program.
+pub fn clean(text: &str, max: usize) -> String {
+    // The ranges draw nothing, or reverse the text around them.
+    let odd = |c: char| {
+        c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    };
+    let spaced: String = text.chars().map(|c| if odd(c) { ' ' } else { c }).collect();
+    spaced.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(max).collect()
+}
+
+fn member() -> Result<Config, String> {
+    config::read()?.ok_or_else(|| "not in a group yet".to_string())
+}
+
+/// `name` is only used with an invite link: another computer of a member keeps
+/// the member's name.
+pub fn join(link: &str, name: &str) -> Result<Config, String> {
     // Overwriting a membership would lose its token for good.
     if config::read()?.is_some() {
         return Err("this computer already belongs to a group".to_string());
     }
-    let (server, code) = api::parse_invite(link)?;
+    let link = api::parse_link(link)?;
     let name = name.trim();
-    if name.is_empty() {
+    if !link.device && name.is_empty() {
         return Err("enter your name".to_string());
     }
     config::check_writable()?;
-    let data = api::join(&server, &code, name)?;
+    let data = if link.device {
+        api::join_device(&link.server, &link.code)?
+    } else {
+        api::join(&link.server, &link.code, name)?
+    };
+    let joined = membership(link, name, &data)?;
+    config::write(&joined)?;
+    Ok(joined)
+}
+
+/// What to save after joining. `typed` is the name from the form.
+fn membership(link: api::Link, typed: &str, data: &serde_json::Value) -> Result<Config, String> {
     let text = |key: &str| {
         data[key]
             .as_str()
             .map(str::to_string)
             .ok_or_else(|| format!("server reply has no {key}"))
     };
-    let joined = config::Config {
-        server,
+    let joined = Config {
+        server: link.server,
         group_id: text("groupId")?,
-        group_name: text("groupName")?,
+        group_name: clean(&text("groupName")?, 80),
         timezone: text("timezone")?,
-        name: name.to_string(),
+        // The server may tidy a name, and the board shows its version. Older
+        // servers do not send it after an invite link.
+        name: match text("name") {
+            Ok(name) => clean(&name, 80),
+            Err(e) if link.device => return Err(e),
+            Err(_) => typed.to_string(),
+        },
         token: text("token")?,
         invite_code: None,
     };
-    config::write(&joined)?;
+    joined.check()?;
     Ok(joined)
 }
 
 /// The exact body `sync` uploads.
-pub fn payload(ccusage: &Path, timezone: &str) -> Result<String, String> {
+fn body(ccusage: &Path, timezone: &str) -> Result<String, String> {
     serde_json::to_string_pretty(&usage::collect(ccusage, timezone)?).map_err(|e| e.to_string())
 }
 
-pub fn sync(ccusage: &Path) -> Result<u64, String> {
-    let config = config::read()?.ok_or("not in a group yet")?;
-    let body = payload(ccusage, &config.timezone)?;
-    let reply = api::upload(&config.server, &config.token, &body)?;
-    reply["stored"].as_u64().ok_or_else(|| "unexpected server reply".to_string())
+pub fn payload(ccusage: &Path) -> Result<String, String> {
+    body(ccusage, &member()?.timezone)
+}
+
+pub fn sync(ccusage: &Path) -> Result<Synced, String> {
+    let config = member()?;
+    let reply = api::upload(&config.server, &config.token, &body(ccusage, &config.timezone)?)?;
+    Ok(Synced {
+        stored: reply["stored"].as_u64().ok_or("unexpected server reply")?,
+        // Absent on older servers.
+        skipped: reply["skipped"].as_u64().unwrap_or(0),
+    })
+}
+
+pub fn board() -> Result<serde_json::Value, String> {
+    let config = member()?;
+    api::board(&config.server, &config.group_id)
+}
+
+pub fn board_link() -> Result<String, String> {
+    let config = member()?;
+    Ok(format!("{}/board/{}", config.server, config.group_id))
+}
+
+pub fn invite_link() -> Result<String, String> {
+    let config = member()?;
+    let code = config.invite_code.ok_or("only the group creator can invite")?;
+    Ok(format!("{}/join#{code}", config.server))
+}
+
+pub fn invite_message() -> Result<String, String> {
+    Ok(message(&member()?.group_name, &invite_link()?))
+}
+
+fn message(group: &str, link: &str) -> String {
+    format!(
+        "Join \"{group}\" on Token Arena, a leaderboard of how many AI coding tokens we use. Windows only.\n\
+         \n\
+         1. Open the link below and download the installer.\n\
+         2. Run it. The app is not signed, so Windows may show a blue SmartScreen warning: \
+         click \"More info\", then \"Run anyway\".\n\
+         3. Paste the link into the app, type your name and press Join.\n\
+         \n\
+         {link}\n"
+    )
+}
+
+/// A link that adds one more computer of this member. Works once, for an hour.
+pub fn device_link() -> Result<String, String> {
+    let config = member()?;
+    Ok(format!("{}/device#{}", config.server, api::device_code(&config.server, &config.token)?))
+}
+
+pub fn sign_out_others() -> Result<u64, String> {
+    let config = member()?;
+    api::sign_out_others(&config.server, &config.token)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn foreign_text_becomes_one_short_line() {
+        assert_eq!(clean("  a\r\n\u{1b}[31mb\u{202e}c\0 ", 20), "a [31mb c");
+        assert_eq!(clean(&"é".repeat(300), 200).chars().count(), 200);
+    }
+
+    #[test]
+    fn saves_the_name_the_server_stored() {
+        let id = "0123456789abcdef0123456789abcdef";
+        let name = |device: bool, stored: Option<&str>, zone: &str| {
+            let link = api::Link { server: "https://arena.example".into(), code: id.into(), device };
+            let mut reply = serde_json::json!({ "groupId": id, "token": "t", "groupName": "Crew", "timezone": zone });
+            if let Some(stored) = stored {
+                reply["name"] = stored.into();
+            }
+            membership(link, "typed  name", &reply).map(|c| c.name)
+        };
+        assert_eq!(name(false, Some("typed name"), "UTC").unwrap(), "typed name");
+        assert_eq!(name(false, None, "UTC").unwrap(), "typed  name");
+        assert_eq!(name(true, Some("owner"), "UTC").unwrap(), "owner");
+        assert!(name(true, None, "UTC").is_err());
+        assert!(name(false, None, "--config=x").is_err());
+    }
+
+    #[test]
+    fn the_invite_message_has_the_steps_and_the_link() {
+        let text = message("Crew", "https://arena.example/join#c0de");
+        for part in ["\"Crew\"", "Windows only", "More info", "Run anyway", "press Join"] {
+            assert!(text.contains(part), "{part}");
+        }
+        assert!(text.ends_with("\n\nhttps://arena.example/join#c0de\n"));
+    }
 }

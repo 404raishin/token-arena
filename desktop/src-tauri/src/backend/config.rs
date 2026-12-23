@@ -15,6 +15,28 @@ pub struct Config {
     pub invite_code: Option<String>,
 }
 
+impl Config {
+    /// These come from a server or an edited file, and end up in a URL or on a
+    /// command line.
+    pub fn check(&self) -> Result<(), String> {
+        super::api::server_url(&self.server)?;
+        if !super::api::is_id(&self.group_id) {
+            return Err("the group id is not valid".to_string());
+        }
+        if !is_timezone(&self.timezone) {
+            return Err("the time zone is not valid".to_string());
+        }
+        Ok(())
+    }
+}
+
+/// A name such as `Asia/Tokyo`, never something that looks like an option.
+fn is_timezone(value: &str) -> bool {
+    value.len() <= 64
+        && value.starts_with(|c: char| c.is_ascii_alphabetic())
+        && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'/' | b'-'))
+}
+
 /// Reads USERPROFILE directly, like Node does, so a test with another home
 /// folder can never touch the real config.
 pub fn home() -> Result<PathBuf, String> {
@@ -32,10 +54,28 @@ pub fn read() -> Result<Option<Config>, String> {
     let path = path()?;
     let fail = |e: String| format!("cannot read {}: {e}", path.display());
     match fs::read_to_string(&path) {
-        Ok(text) => serde_json::from_str(&text).map(Some).map_err(|e| fail(e.to_string())),
+        Ok(text) => {
+            let mut config: Config = serde_json::from_str(&text).map_err(|e| fail(e.to_string()))?;
+            config.check().map_err(fail)?;
+            config.server = super::api::server_url(&config.server).map_err(fail)?;
+            Ok(Some(config))
+        }
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Err(e) => Err(fail(e.to_string())),
     }
+}
+
+/// An empty settings file for ccusage. Pointing it there makes it ignore the
+/// user's own ccusage settings, which can hide days or tools.
+pub fn empty_ccusage_config() -> Result<PathBuf, String> {
+    let path = path()?.with_file_name("ccusage.json");
+    if fs::read_to_string(&path).is_ok_and(|text| text.trim() == "{}") {
+        return Ok(path);
+    }
+    let fail = |e: std::io::Error| format!("cannot save {}: {e}", path.display());
+    fs::create_dir_all(path.parent().expect("config path has a parent")).map_err(fail)?;
+    fs::write(&path, "{}").map_err(fail)?;
+    Ok(path)
 }
 
 /// Joining spends the name on the server, so check first that it can be saved.
@@ -58,4 +98,38 @@ pub fn write(config: &Config) -> Result<(), String> {
     let temp = path.with_extension("json.tmp");
     fs::write(&temp, text).map_err(fail)?;
     fs::rename(&temp, &path).map_err(fail)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(server: &str, group_id: &str, timezone: &str) -> Config {
+        Config {
+            server: server.into(),
+            group_id: group_id.into(),
+            group_name: "Crew".into(),
+            timezone: timezone.into(),
+            name: "me".into(),
+            token: "t".into(),
+            invite_code: None,
+        }
+    }
+
+    #[test]
+    fn checks_what_reaches_a_url_or_a_command_line() {
+        let (server, id) = ("https://arena.example", "0123456789abcdef0123456789abcdef");
+        for zone in ["UTC", "Asia/Kuala_Lumpur", "America/Port-au-Prince", "Etc/GMT+8"] {
+            assert!(config(server, id, zone).check().is_ok(), "{zone}");
+        }
+        for zone in ["", "--config=x", "+08:00", "Asia/Tokyo --all", "Asia/Tokyo\n", "Zürich", &"a".repeat(65)] {
+            assert!(config(server, id, zone).check().is_err(), "{zone}");
+        }
+        for id in ["", "../usage", "0123456789ABCDEF0123456789ABCDEF", "0123456789abcdef0123456789abcde/"] {
+            assert!(config(server, id, "UTC").check().is_err(), "{id}");
+        }
+        for server in ["http://arena.example", "https://me:pw@arena.example", "arena.example"] {
+            assert!(config(server, id, "UTC").check().is_err(), "{server}");
+        }
+    }
 }

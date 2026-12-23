@@ -1,7 +1,20 @@
 //! Reads local usage through the bundled ccusage. Mirrors cli/src/usage.js:
 //! only the fields of `Row` ever leave this module.
 use serde::{Deserialize, Serialize};
-use std::{path::Path, process::Command};
+use std::{
+    io::Read,
+    path::Path,
+    process::{Child, Command, ExitStatus, Stdio},
+    sync::{
+        mpsc::{channel, Receiver},
+        Arc, Mutex,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+/// A normal scan takes seconds. Without a limit a stuck one blocks every sync.
+const TIME_LIMIT: Duration = Duration::from_secs(120);
 
 /// The server's limit. A longer history keeps its newest rows.
 const MAX_ROWS: usize = 5000;
@@ -108,12 +121,124 @@ pub fn parse_report(json: &[u8]) -> Result<Vec<Row>, String> {
     Ok(rows)
 }
 
+/// The ccusage processes of this app, so that none outlives it.
+struct Running(Mutex<State>);
+
+struct State {
+    closing: bool,
+    children: Vec<Arc<Mutex<Child>>>,
+}
+
+static RUNNING: Running = Running::new();
+
+struct Output {
+    status: ExitStatus,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+
+/// Reads on its own thread: a program whose output nobody takes stops and waits.
+fn drain(mut pipe: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
+    let (send, receive) = channel();
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = pipe.read_to_end(&mut bytes);
+        let _ = send.send(bytes);
+    });
+    receive
+}
+
+impl Running {
+    const fn new() -> Self {
+        Running(Mutex::new(State { closing: false, children: Vec::new() }))
+    }
+
+    fn start(&self, command: &mut Command) -> Result<Arc<Mutex<Child>>, String> {
+        // Held while starting, so `stop` cannot miss a new child.
+        let mut state = self.0.lock().unwrap();
+        if state.closing {
+            return Err("the app is closing".to_string());
+        }
+        let child = command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("cannot run ccusage: {e}"))?;
+        let child = Arc::new(Mutex::new(child));
+        state.children.push(child.clone());
+        Ok(child)
+    }
+
+    fn run(&self, command: &mut Command, limit: Duration) -> Result<Output, String> {
+        let child = self.start(command)?;
+        let (stdout, stderr) = {
+            let mut child = child.lock().unwrap();
+            (drain(child.stdout.take().expect("piped")), drain(child.stderr.take().expect("piped")))
+        };
+        let status = wait(&child, limit);
+        {
+            let mut state = self.0.lock().unwrap();
+            state.children.retain(|c| !Arc::ptr_eq(c, &child));
+            if state.closing {
+                return Err("the app is closing".to_string());
+            }
+        }
+        let status = status?;
+        // The process is gone, so both arrive at once.
+        let take = |pipe: Receiver<Vec<u8>>| {
+            pipe.recv_timeout(Duration::from_secs(5)).map_err(|_| "cannot read ccusage's output".to_string())
+        };
+        Ok(Output { status, stdout: take(stdout)?, stderr: take(stderr)? })
+    }
+
+    fn stop(&self) {
+        let mut state = self.0.lock().unwrap();
+        state.closing = true;
+        for child in &state.children {
+            kill(&mut child.lock().unwrap());
+        }
+    }
+}
+
+fn kill(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn wait(child: &Mutex<Child>, limit: Duration) -> Result<ExitStatus, String> {
+    let started = Instant::now();
+    loop {
+        {
+            let mut child = child.lock().unwrap();
+            match child.try_wait() {
+                Ok(Some(status)) => return Ok(status),
+                Ok(None) if started.elapsed() < limit => {}
+                Ok(None) => {
+                    kill(&mut child);
+                    return Err(format!("reading local usage took over {} seconds and was stopped", limit.as_secs()));
+                }
+                Err(e) => {
+                    kill(&mut child);
+                    return Err(format!("cannot wait for ccusage: {e}"));
+                }
+            }
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Ends every running ccusage and refuses new ones. For when the app exits.
+pub fn stop() {
+    RUNNING.stop();
+}
+
 pub fn collect(ccusage: &Path, timezone: &str) -> Result<Payload, String> {
     let mut command = Command::new(ccusage);
     command
         // No --since: every tool's whole history, so the board can show all time.
-        .args(["daily", "--json", "--by-agent", &format!("--timezone={timezone}")])
-        // Run from home so a ccusage config in the current folder is not picked up.
+        .args(["daily", "--json", "--by-agent", &format!("--timezone={timezone}"), "--config"])
+        .arg(super::config::empty_ccusage_config()?)
         .current_dir(super::config::home()?)
         .env("DO_NOT_TRACK", "1");
     #[cfg(windows)]
@@ -122,10 +247,13 @@ pub fn collect(ccusage: &Path, timezone: &str) -> Result<Payload, String> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    let out = command.output().map_err(|e| format!("cannot run ccusage: {e}"))?;
+    let out = RUNNING.run(&mut command, TIME_LIMIT)?;
+    let said = String::from_utf8_lossy(&out.stderr);
     if !out.status.success() {
-        let text = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("ccusage failed: {}", text.trim().chars().take(200).collect::<String>()));
+        return Err(format!("ccusage failed: {}", super::clean(&said, 200)));
+    }
+    if !said.trim().is_empty() {
+        super::log::line(&format!("ccusage: {said}"));
     }
     Ok(Payload { rows: parse_report(&out.stdout)? })
 }
@@ -177,5 +305,78 @@ mod tests {
     fn a_missing_field_is_an_error() {
         let json = br#"{"daily":[{"period":"2026-01-02","agents":[{"agent":"claude","modelBreakdowns":[{"modelName":"m"}]}]}]}"#;
         assert!(parse_report(json).unwrap_err().contains("unexpected ccusage output"));
+    }
+
+    #[test]
+    fn too_many_rows_keep_the_newest_days() {
+        // Oldest first, like ccusage: 60 days with 100 models each.
+        let days: Vec<String> = (0..60)
+            .map(|d| {
+                let models: Vec<String> = (0..100).map(|m| model(&format!("m{m}"), 1)).collect();
+                let date = format!("2026-{:02}-{:02}", d / 28 + 1, d % 28 + 1);
+                format!(
+                    r#"{{"period":"{date}","agents":[{{"agent":"claude","modelBreakdowns":[{}]}}]}}"#,
+                    models.join(",")
+                )
+            })
+            .collect();
+        let rows = parse_report(format!(r#"{{"daily":[{}]}}"#, days.join(",")).as_bytes()).unwrap();
+        assert_eq!(rows.len(), MAX_ROWS);
+        assert_eq!(rows[0].date, "2026-03-04");
+        // 50 of the 60 days fit.
+        assert_eq!(rows.last().unwrap().date, "2026-01-11");
+    }
+
+    /// Not a check: the tests below start this binary again to play ccusage.
+    #[test]
+    fn fake_ccusage() {
+        match std::env::var("FAKE_CCUSAGE").as_deref() {
+            Ok("slow") => thread::sleep(Duration::from_secs(60)),
+            Ok("large") => {
+                // Far more than a pipe holds, on both.
+                eprintln!("{}", "e".repeat(3_000_000));
+                println!("{}", "o".repeat(3_000_000));
+            }
+            _ => {}
+        }
+    }
+
+    fn fake(kind: &str) -> Command {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command.args(["--exact", "backend::usage::tests::fake_ccusage", "--nocapture"]).env("FAKE_CCUSAGE", kind);
+        command
+    }
+
+    #[test]
+    fn a_large_report_does_not_block() {
+        let out = Running::new().run(&mut fake("large"), Duration::from_secs(30)).unwrap();
+        assert!(out.status.success());
+        assert!(out.stdout.len() > 3_000_000 && out.stderr.len() > 3_000_000);
+    }
+
+    #[test]
+    fn a_slow_ccusage_is_stopped() {
+        let running = Running::new();
+        let started = Instant::now();
+        let error = running.run(&mut fake("slow"), Duration::from_secs(1)).err().unwrap();
+        assert!(error.contains("took over 1 seconds"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(20));
+        assert!(running.0.lock().unwrap().children.is_empty());
+    }
+
+    #[test]
+    fn closing_the_app_ends_ccusage() {
+        static APP: Running = Running::new();
+        let sync = thread::spawn(|| APP.run(&mut fake("slow"), Duration::from_secs(50)).err());
+        let child = loop {
+            if let Some(child) = APP.0.lock().unwrap().children.first() {
+                break child.clone();
+            }
+            thread::sleep(Duration::from_millis(10));
+        };
+        APP.stop();
+        assert!(child.lock().unwrap().try_wait().unwrap().is_some(), "still running");
+        assert_eq!(sync.join().unwrap().unwrap(), "the app is closing");
+        assert!(APP.run(&mut fake("large"), Duration::from_secs(5)).is_err());
     }
 }
