@@ -147,6 +147,14 @@ test('periods, fresh tokens, history and streak follow the group zone', async ()
   assert.equal((await member(groupId)).streak, 0);
 });
 
+test('a sync costs seven commands', async () => {
+  const { token } = await newGroup();
+  await put(token, [row('2026-06-15', 1)]);
+  const before = redis.calls;
+  await put(token, [row('2026-06-15', 2)]);
+  assert.equal(redis.calls - before, 7);
+});
+
 test('a board read costs three commands, whatever the group size', async () => {
   const { groupId, code, token } = await newGroup();
   await put(token, [row('2026-06-15', 1)]);

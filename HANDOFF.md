@@ -7,7 +7,7 @@
 - Version 0.3.0 is finished here and tested locally, NOT yet released, deployed,
   pushed or installed. It holds everything from 0.2.2, which was never released.
   PLAN.md lists what is new. Three independent reviews (use, security, data)
-  were run on it and their findings are fixed.
+  were run on it; what is left of their findings is under Gotchas.
 
 ## Blocked
 - Nothing.
@@ -28,8 +28,12 @@
   must send its old token (`config-old.json`), or its last day counts twice.
 - A tool that syncs its own logs between computers counts twice while the copies
   differ. Reasoning tokens are left out, as ccusage does.
-- About 20 members with their computers always on reach the free Upstash limit
-  of 500,000 commands a month (estimate, not measured on Upstash).
+- Free Upstash limits: 500,000 commands and 10 GB a month. A sync takes 7
+  commands, a board read 3, so about 17 members whose data changes around the
+  clock reach the first. Each sync also reads that computer's whole history.
+  How Upstash counts traffic is not verified.
+- A second computer that returns through `rejoin` instead of a device link takes
+  the first computer's place, and its last day can count twice.
 - Upgrading from 0.2.1 or older by hand switches "Start with Windows" off once.
 - Without `framework` in `server/vercel.json` the deploy is an empty site.
 - `vercel dev` fails on the owner's machine (no Windows symlink permission).

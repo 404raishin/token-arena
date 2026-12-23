@@ -58,7 +58,7 @@ Reading a board takes 3 database commands, however many members it has.
 
 ## Limits
 
-50 members a group, 5 computers a member, 5,000 rows an upload (the newest are
+50 members a group, 5 computers a member (20 over time), 5,000 rows an upload (the newest are
 kept). A row is one model of one tool on one day.
 
 ## Development

@@ -43,13 +43,13 @@ export async function readConfig() {
   return checkMembership(config, `cannot use ${configPath()}`);
 }
 
-// The token of a membership that was moved to config-old.json after this
-// computer was signed out. It no longer works, but shows the server that the
-// same computer is coming back, so its days are not counted twice.
-export async function oldToken(server) {
+// The membership that was moved to config-old.json after this computer was
+// signed out. Its token no longer works, but shows the server that the same
+// computer is coming back, so its days are not counted twice.
+export async function oldMembership(server) {
   try {
     const old = JSON.parse(await readFile(join(dirname(configPath()), 'config-old.json'), 'utf8'));
-    return old.server === server && /^[0-9a-f]{64}$/.test(old.token) ? old.token : undefined;
+    return old.server === server && /^[0-9a-f]{64}$/.test(old.token) ? old : undefined;
   } catch {
     return undefined;
   }

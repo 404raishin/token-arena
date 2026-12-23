@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
@@ -231,4 +232,41 @@ test('a device link adds a computer to the same member, until it is signed out',
   await comeBack((again) => cli(second, ['join', again]));
   await cli(second, ['sync']);
   assert.equal(await tokensOf(), before + 8_000);
+
+  // The group's creator can still copy the invite link after a comeback.
+  const { inviteCode } = first;
+  assert.ok(inviteCode);
+  const code = await app(second, 'device-link');
+  await app(second, 'sign-out-others');
+  renameSync(join(owner, '.token-arena', 'config.json'), join(owner, '.token-arena', 'config-old.json'));
+  await app(owner, 'join', code, 'ignored');
+  assert.equal(config(owner).inviteCode, inviteCode);
+});
+
+test('the timer sends an upload again only when something changed', async () => {
+  const home = makeHome();
+  logs(home, 1_000);
+  await app(home, 'join', await app(owner, 'device-link'), 'ignored');
+  const child = spawn(DRIVER, [CCUSAGE, 'syncs'], { env: envFor(home), stdio: ['pipe', 'pipe', 'inherit'] });
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  const tick = async () => {
+    child.stdin.write('\n');
+    return (await lines.next()).value;
+  };
+  try {
+    assert.match(await tick(), /^sent [1-9]/);
+    assert.equal(await tick(), 'nothing new');
+    assert.equal(await tick(), 'nothing new');
+    logs(home, 2_000);
+    assert.match(await tick(), /^sent [1-9]/);
+    assert.equal(await tick(), 'nothing new');
+    // Signed out: every try reaches the server until it is accepted again.
+    await app(owner, 'sign-out-others');
+    logs(home, 3_000);
+    assert.match(await tick(), /401/);
+    assert.match(await tick(), /401/);
+  } finally {
+    child.stdin.end();
+    child.kill();
+  }
 });

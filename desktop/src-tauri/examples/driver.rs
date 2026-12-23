@@ -1,8 +1,21 @@
 //! Test driver for the app's backend without a window. Not part of the installer.
-//! Usage: driver <ccusage> payload | join <link> <name> | sync | board |
+//! Usage: driver <ccusage> payload | join <link> <name> | sync | syncs | board |
 //! invite-message | device-link | sign-out-others
 use std::path::Path;
 use token_arena_lib::backend;
+
+/// Syncs like the timer does, once for each line of input, in one process.
+fn syncs(ccusage: &Path) -> Result<String, String> {
+    for line in std::io::stdin().lines() {
+        line.map_err(|e| e.to_string())?;
+        println!("{}", match backend::sync(ccusage, false) {
+            Ok(Some(s)) => format!("sent {}", s.stored),
+            Ok(None) => "nothing new".to_string(),
+            Err(e) => e,
+        });
+    }
+    Ok("end".to_string())
+}
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -11,6 +24,7 @@ fn main() {
         [ccusage, "payload"] => backend::payload(Path::new(ccusage)),
         [_, "join", link, name] => backend::join(link, name).map(|c| c.group_name),
         [ccusage, "sync"] => backend::sync(Path::new(ccusage), true).map(|s| s.map_or(0, |s| s.stored).to_string()),
+        [ccusage, "syncs"] => syncs(Path::new(ccusage)),
         [_, "board"] => backend::board().map(|b| b.to_string()),
         [_, "invite-message"] => backend::invite_message(),
         [_, "device-link"] => backend::device_link(),

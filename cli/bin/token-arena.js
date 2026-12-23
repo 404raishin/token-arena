@@ -2,7 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { boardText, RANKINGS } from '../src/board.js';
-import { checkWritable, configPath, isId, oldToken, readConfig, serverUrl, writeConfig } from '../src/config.js';
+import { checkWritable, configPath, isId, oldMembership, readConfig, serverUrl, writeConfig } from '../src/config.js';
 import { clean } from '../src/text.js';
 import { collectRows } from '../src/usage.js';
 
@@ -46,6 +46,20 @@ const inviteLink = (server, code) => `${server}/join#${code}`;
 const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const boardUrl = (c) => `${c.server}/board/${c.groupId}`;
 
+// A board of 50 members stays far below this.
+const MAX_REPLY = 10 * 1024 * 1024;
+
+async function limited(res) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of res.body ?? []) {
+    size += chunk.length;
+    if (size > MAX_REPLY) throw new Error('reply too large');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString();
+}
+
 async function call(server, path, { method = 'GET', headers = {}, body } = {}) {
   let res;
   try {
@@ -62,7 +76,7 @@ async function call(server, path, { method = 'GET', headers = {}, body } = {}) {
   }
   // Every text in the reply is cleaned here, so none can be forgotten later.
   const tidy = (_, value) => (typeof value === 'string' ? clean(value) : value);
-  const data = await res.text().then((text) => JSON.parse(text, tidy)).catch(() => null);
+  const data = await limited(res).then((text) => JSON.parse(text, tidy)).catch(() => null);
   if (!res.ok || !data) {
     const reason = typeof data?.error === 'string' ? data.error : 'not a token-arena response';
     const help = res.status === 401
@@ -146,9 +160,12 @@ async function join(values, text) {
   // A device link belongs to a member, so the server knows the name.
   const name = device ? undefined : newName(values);
   await checkWritable();
-  const body = JSON.stringify(device ? { code, old: await oldToken(server) } : { code, name });
+  const old = await oldMembership(server);
+  const body = JSON.stringify(device ? { code, old: old?.token } : { code, name });
   const data = await call(server, device ? '/api/devices/join' : '/api/join', { method: 'POST', body });
-  const config = await saveMembership(server, data, name);
+  // Only the group's creator has an invite code, and the server never sends it.
+  const own = old?.groupId === data.groupId && old.inviteCode ? { inviteCode: old.inviteCode } : {};
+  const config = await saveMembership(server, data, name, own);
   const as = device ? ` as another computer of "${config.name}"` : '';
   console.log(`Joined "${config.groupName}"${as}.\nBoard: ${boardUrl(config)}\nNext: ${SELF} sync`);
 }

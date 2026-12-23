@@ -62,11 +62,16 @@ struct Agent {
 #[serde(rename_all = "camelCase")]
 struct Model {
     model_name: String,
-    input_tokens: u64,
-    output_tokens: u64,
-    cache_creation_tokens: u64,
-    cache_read_tokens: u64,
+    input_tokens: f64,
+    output_tokens: f64,
+    cache_creation_tokens: f64,
+    cache_read_tokens: f64,
     cost: f64,
+}
+
+/// None for a negative or broken count, which the server would skip.
+fn whole(n: f64) -> Option<u64> {
+    (n >= 0.0 && n.fract() == 0.0 && n <= 1e13).then_some(n as u64)
 }
 
 /// Some tools name a local model by its file path, which can hold a user name.
@@ -91,25 +96,29 @@ pub fn parse_report(json: &[u8]) -> Result<Vec<Row>, String> {
         for agent in day.agents {
             for mut m in agent.model_breakdowns {
                 m.model_name = public_model(m.model_name);
+                let counts = [m.input_tokens, m.output_tokens, m.cache_creation_tokens, m.cache_read_tokens].map(whole);
+                let [Some(input), Some(output), Some(cache_creation), Some(cache_read)] = counts else {
+                    continue;
+                };
                 let seen = rows
                     .iter_mut()
                     .find(|r| r.date == day.period && r.tool == agent.agent && r.model == m.model_name);
                 match seen {
                     Some(r) => {
-                        r.input_tokens += m.input_tokens;
-                        r.output_tokens += m.output_tokens;
-                        r.cache_creation_tokens += m.cache_creation_tokens;
-                        r.cache_read_tokens += m.cache_read_tokens;
+                        r.input_tokens += input;
+                        r.output_tokens += output;
+                        r.cache_creation_tokens += cache_creation;
+                        r.cache_read_tokens += cache_read;
                         r.cost_usd += m.cost;
                     }
                     None => rows.push(Row {
                         date: day.period.clone(),
                         tool: agent.agent.clone(),
                         model: m.model_name,
-                        input_tokens: m.input_tokens,
-                        output_tokens: m.output_tokens,
-                        cache_creation_tokens: m.cache_creation_tokens,
-                        cache_read_tokens: m.cache_read_tokens,
+                        input_tokens: input,
+                        output_tokens: output,
+                        cache_creation_tokens: cache_creation,
+                        cache_read_tokens: cache_read,
                         cost_usd: m.cost,
                     }),
                 }
@@ -282,6 +291,21 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!((rows[0].input_tokens, rows[0].output_tokens, rows[0].cost_usd), (15, 4, 1.0));
         assert_eq!(rows[1].tool, "opencode");
+    }
+
+    #[test]
+    fn an_odd_count_loses_one_row_and_a_missing_one_fails() {
+        let report = |rows: &str| {
+            parse_report(format!(r#"{{"daily":[{{"period":"2026-01-02","agents":[{{"agent":"claude","modelBreakdowns":[{rows}]}}]}}]}}"#).as_bytes())
+        };
+        let (good, odd) = (model("good", 5), model("odd", 7));
+        for count in ["-1", "1.5"] {
+            let odd = odd.replace(r#""inputTokens":7"#, &format!(r#""inputTokens":{count}"#));
+            let rows = report(&format!("{odd},{good}")).unwrap();
+            assert_eq!(rows.iter().map(|r| r.model.as_str()).collect::<Vec<_>>(), ["good"]);
+        }
+        assert_eq!(report(&odd.replace(":7", ":5.0")).unwrap()[0].input_tokens, 5);
+        assert!(report(&odd.replace(r#""inputTokens":7,"#, "")).is_err());
     }
 
     #[test]

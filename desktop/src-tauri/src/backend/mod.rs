@@ -55,12 +55,15 @@ pub fn join(link: &str, name: &str) -> Result<Config, String> {
         return Err("enter your name".to_string());
     }
     config::check_writable()?;
+    let old = config::set_aside_for(&link.server);
     let data = if link.device {
-        api::join_device(&link.server, &link.code, config::old_token(&link.server))?
+        api::join_device(&link.server, &link.code, old.as_ref().map(|o| o.token.clone()))?
     } else {
         api::join(&link.server, &link.code, name)?
     };
-    let joined = membership(link, name, &data)?;
+    let mut joined = membership(link, name, &data)?;
+    // Only the group's creator has one, and the server never sends it.
+    joined.invite_code = old.filter(|o| o.group_id == joined.group_id).and_then(|o| o.invite_code);
     config::write(&joined)?;
     Ok(joined)
 }
