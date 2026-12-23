@@ -58,7 +58,8 @@ export function createRoutes({ redis, createKey, now = () => new Date() }) {
 
   app.onError((err, c) => {
     if (err instanceof Invalid) return c.json({ error: err.message }, 400);
-    console.error(err);
+    // Upstash's errors end with the whole command, usage and names included.
+    console.error(err.message.split(', command was:')[0]);
     // Upstash's words when the plan's monthly commands or traffic run out.
     if (/max (requests|daily|monthly|bandwidth)[^.]*(limit|exceeded)/i.test(err.message)) {
       return sorry(c, "the server's free database quota is used up, try again later", 503);

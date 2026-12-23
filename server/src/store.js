@@ -30,6 +30,8 @@ const MAX_SLOTS = 20;
 export const MAX_STORED_ROWS = 20_000;
 const NAME_TAKEN =
   'name already taken in this group. Is it yours? Use "Add another computer" on the computer that has it, or ask the group owner to let you rejoin';
+// ccusage knows about 20. A made-up flood of them would make the board too big.
+export const MAX_TOOLS = 50;
 const REJOIN_SECONDS = 7 * 24 * 60 * 60;
 const DEVICE_SECONDS = 60 * 60;
 
@@ -224,7 +226,8 @@ export function createStore(redis) {
       if (who && !who.v) {
         // Made before 0.2.2: note the hash, so a rejoin can end this token.
         const [field, member] = (await findMember(who.gid, who.uid)) ?? [];
-        if (!member || (member.token && member.token !== hash)) return null;
+        // Null means signed out, so only a hash that was never stored may be noted.
+        if (!member || (member.token !== undefined && member.token !== hash)) return null;
         await redis.hset(membersKey(who.gid), { [field]: { ...member, token: hash } });
         await redis.set(tokenKey(hash), { ...who, v: 1 });
       }
@@ -259,6 +262,9 @@ export function createStore(redis) {
       const days = { ...before, ...fields };
       const total = Object.values(days).reduce((sum, list) => sum + list.length, 0);
       if (total > MAX_STORED_ROWS) throw new Invalid('too much history for one computer');
+      if (new Set(Object.keys(days).map((field) => field.slice(11))).size > MAX_TOOLS) {
+        throw new Invalid('too many different tools');
+      }
       const synced = { at: new Date().toISOString() };
       await redis.hset(key, { ...fields, synced });
       await writeSummary(gid, uid, today, { [dev ?? '']: { ...days, synced } });

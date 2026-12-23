@@ -8,8 +8,9 @@ by tokens, by tokens without cache, or by estimated cost.
 **Invited by a friend?** Open the invite link on a Windows PC. The page has the
 download and the steps.
 
-**Private by design:** only dates, tool names, model names, token counts and
-estimated cost leave your computer, never prompts, replies or code. Anyone who
+**Private by design:** only the name you choose, dates, tool names, model names,
+token counts and estimated cost leave your computer, never prompts, replies or
+code. Anyone who
 has a group's board link can see that board. Details are on the server's
 `/privacy` page.
 

@@ -192,7 +192,7 @@ async function device() {
 or run \`join <link>\` with this program. It works once, within an hour:
   ${config.server}/device#${serverCode(data.code)}
 
-Keep it to yourself: it adds usage under your name.
+Keep it to yourself: it adds usage under your name and can sign out your computers.
 The board adds your computers up. A tool that already syncs its logs between
 them would be counted twice.`);
 }

@@ -135,7 +135,7 @@ export const devicePage = () =>
       </ol>
       ${download}
       <div class="box">
-        <p>The link works once, for one hour. Do not send it to anyone else: whoever uses it uploads under your name.</p>
+        <p>The link works once, for one hour. Do not send it to anyone else: whoever uses it uploads under your name and can sign out your computers.</p>
         <p class="muted">No Windows PC in front of you? Open this link on the computer you want to add. A member can have up to 5 computers.</p>
       </div>
       <h2 class="head">DOUBLE COUNTING</h2>
@@ -159,7 +159,7 @@ export const privacyPage = () =>
       <h2 class="head">WHAT IS NOT</h2>
       <p>Prompts, replies, code, conversations, project names, and the names or folders of your files. One exception: some tools name a local model by its file path, which is cut to the model's file name before upload.</p>
       <h2 class="head">WHO CAN SEE IT</h2>
-      <p>Everyone who has the board link, without signing in: the group name, member names, figures per tool (the last 30 days day by day), totals, estimated cost, streaks and last sync times.</p>
+      <p>Everyone who has the board link, without signing in: the group name and its time zone, member names, figures per tool (the last 30 days day by day), totals, estimated cost, streaks and last sync times.</p>
       <p>The link stays the same, so someone who once had it can still open it.</p>
       <p>The board does not show model names, but whoever runs the server can read everything stored, model names included.</p>
       <h2 class="head">WHERE IT IS STORED</h2>
@@ -168,10 +168,10 @@ export const privacyPage = () =>
       <p>These pages use no scripts and set no cookies.</p>
       <h2 class="head">ON YOUR COMPUTER</h2>
       <p>Token Arena reads your usage with a tool called ccusage, which downloads public price lists from the internet to estimate cost.</p>
-      <p>Your membership is kept in <b>~/.token-arena/config.json</b>.</p>
+      <p>Your membership is kept in <b>~/.token-arena/config.json</b>, next to an empty settings file for ccusage. The app also keeps a small log of its syncs, which is never uploaded.</p>
       <h2 class="head">TO BE REMOVED</h2>
       <p>Ask the group's owner, who can delete you and your usage.</p>
-      <p>Uninstalling the app does not delete what was uploaded, or ~/.token-arena/config.json.</p>`,
+      <p>Uninstalling the app does not delete what was uploaded, or the folder ~/.token-arena.</p>`,
     '',
     { description: 'What Token Arena uploads, who can see it and how to be removed.' },
   );

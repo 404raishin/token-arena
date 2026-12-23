@@ -446,3 +446,13 @@ test('no command prints a token, a create key or a code it should not', async ()
     for (const value of Object.values(secrets)) assert.ok(!failed.all.includes(value));
   }
 });
+
+test('a model named by a path is cut to its file name', async () => {
+  const { publicModel } = await import('../cli/src/usage.js');
+  for (const path of ['C:\\Users\\x\\a.gguf', 'local/C:/Users/x/a.gguf', '/home/x/a.gguf', '~/a.gguf', 'file:///home/x/a.gguf', '[pi] /home/x/a.gguf', 'local//home/x/a.gguf', './x/a.gguf']) {
+    assert.equal(publicModel(path), 'a.gguf', path);
+  }
+  for (const name of ['openai/gpt-5', '[pi] gpt-5', 'claude-opus-4-5', '@cf/meta/llama-3', 'hf.co/org/model:Q4']) {
+    assert.equal(publicModel(name), name);
+  }
+});

@@ -301,6 +301,29 @@ test('a rejoin with other capitals gets the name the board shows', async () => {
   assert.equal((await join(code, 'bob')).name, 'Bob');
 });
 
+test('an old token stays out after a rejoin and a sign-out', async () => {
+  const { groupId, code } = await newGroup();
+  const old = await join(code, 'Bob');
+  // As stored before 0.2.2: nothing says which token is Bob's.
+  const [[, { gid, uid }]] = [...redis.data].filter(([key]) => key === `ta:token:${sha256(old.token)}`);
+  await redis.set(`ta:token:${sha256(old.token)}`, { gid, uid });
+  await redis.hset(`ta:members:${groupId}`, { 'n:bob': { uid, name: 'Bob' } });
+  await manage(groupId, 'rejoin', { name: 'Bob' });
+  const fresh = (await join(code, 'Bob')).token;
+  const second = (await addComputer(fresh)).token;
+  await reset(second);
+  for (const token of [old.token, fresh]) assert.equal((await put(token, [row('2026-06-15', 1)])).status, 401);
+  assert.equal((await put(second, [row('2026-06-15', 1)])).status, 200);
+});
+
+test('made-up tools cannot swell the board', async () => {
+  const { token } = await newGroup();
+  const tools = (n) => Array.from({ length: n }, (_, i) => row('2026-06-15', 1, { tool: `t${i}` }));
+  assert.equal((await put(token, tools(50))).status, 200);
+  const more = await put(token, tools(51));
+  assert.deepEqual([more.status, more.error], [400, 'too many different tools']);
+});
+
 test('two computers added at once never exceed five', async () => {
   const { token } = await newGroup();
   for (let i = 0; i < 3; i += 1) await addComputer(token);
@@ -460,7 +483,7 @@ test('security headers are on every route and every kind of answer', async () =>
 
 test('a server error says nothing about its cause, a used up quota answers 503', async (t) => {
   const { groupId, token } = await newGroup();
-  t.mock.method(console, 'error', () => {});
+  const logged = t.mock.method(console, 'error', () => {});
   let message;
   redis.get = redis.hgetall = async () => {
     throw new Error(message);
@@ -471,7 +494,7 @@ test('a server error says nothing about its cause, a used up quota answers 503',
     [503, 'ERR max daily request limit exceeded', /quota/],
     [503, 'ERR max monthly bandwidth limit exceeded', /quota/],
   ]) {
-    message = text;
+    message = `${text}, command was: ["hset","private"]`;
     for (const [method, path, body, headers] of [
       ['GET', `/api/board/${groupId}`],
       ['GET', `/board/${groupId}`],
@@ -483,6 +506,7 @@ test('a server error says nothing about its cause, a used up quota answers 503',
       const answer = await res.text();
       assert.match(answer, shown);
       assert.ok(!answer.includes('10.0.0.1'));
+      assert.ok(!String(logged.mock.calls.at(-1).arguments).includes('private'));
     }
   }
 });

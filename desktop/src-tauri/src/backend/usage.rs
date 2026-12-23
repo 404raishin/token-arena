@@ -72,11 +72,11 @@ struct Model {
 /// Some tools name a local model by its file path, which can hold a user name.
 /// Only the file name is uploaded.
 fn public_model(name: String) -> String {
+    // A / or ~ that follows no letter or digit: C:/, /home, "[pi] /home".
+    // "openai/gpt-5" is no path.
     let b = name.as_bytes();
-    let drive = (2..b.len()).any(|i| {
-        b[i] == b'/' && b[i - 1] == b':' && b[i - 2].is_ascii_alphabetic() && (i == 2 || !b[i - 3].is_ascii_alphanumeric())
-    });
-    if !(drive || name.contains('\\') || name.starts_with(['/', '~']) || name.starts_with("file:")) {
+    let rooted = (0..b.len()).any(|i| matches!(b[i], b'/' | b'~') && (i == 0 || !b[i - 1].is_ascii_alphanumeric()));
+    if !(rooted || name.contains('\\')) {
         return name;
     }
     let last = name.split(['\\', '/']).filter(|s| !s.is_empty()).last();
@@ -292,6 +292,9 @@ mod tests {
             ("local/C:/Users/someone/a.gguf", "a.gguf"),
             ("/home/someone/a.gguf", "a.gguf"),
             ("~/a.gguf", "a.gguf"),
+            ("[pi] /home/someone/a.gguf", "a.gguf"),
+            ("local//home/someone/a.gguf", "a.gguf"),
+            ("./project/a.gguf", "a.gguf"),
             ("file:///home/someone/a.gguf", "a.gguf"),
             ("/", "local model"),
             ("vendor/model:4b", "vendor/model:4b"),

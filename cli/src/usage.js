@@ -14,8 +14,10 @@ const MAX_ROWS = 5000;
 
 // Some tools name a local model by its file path, which can hold a user name.
 // Only the file name is uploaded.
-const isPath = (s) => /\\|^[/~]|^file:|(?<![A-Za-z0-9])[A-Za-z]:\//.test(s);
-const publicModel = (s) => (isPath(s) ? s.split(/[\\/]/).filter(Boolean).pop() ?? 'local model' : s);
+// A backslash, or a / or ~ that follows no letter or digit: C:/, /home, "[pi] /home".
+// "openai/gpt-5" is no path.
+const isPath = (s) => /\\|(?:^|[^A-Za-z0-9])[/~]/.test(s);
+export const publicModel = (s) => (isPath(s) ? s.split(/[\\/]/).filter(Boolean).pop() ?? 'local model' : s);
 
 function toRow(date, tool, m) {
   const row = {
