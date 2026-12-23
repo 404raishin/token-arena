@@ -4,17 +4,21 @@
 - v1: CLI (create, join, sync, board), server API and board page.
 - `npm test` passes against real Redis, also with the packed CLI.
 - Claude totals matched `ccusage claude daily` on real logs.
+- Deployed to https://token-arena-ashen.vercel.app (project `token-arena`,
+  free Upstash `token-arena-redis`, both in `sin1`). Redis reads work live.
 
 ## Blocked
 - Nothing.
 
 ## Next
-- Owner deploys `server/` and publishes `cli/` (see README.md). Neither is done.
+- Owner adds `CREATE_KEY`, redeploys, then runs `create` and `sync` to prove
+  the live write path.
+- Owner publishes `cli/` (see README.md).
 - Pick a license before publishing. Publish before sharing invites.
 
 ## Gotchas
-- Vercel detection and build are untested: `vercel dev` fails here (no Windows
-  symlink permission). Tests do load the entry file, `server/src/index.js`.
+- Without `framework` in `server/vercel.json` the deploy is an empty site.
+- `vercel dev` fails on the owner's machine (no Windows symlink permission).
 - npm has `tokenarena` (not ours), so the package is `token-arena-friends`.
 - Real Codex usage is untested: the only local sessions are zero-token imports.
   Synthetic Codex logs, plain and `.zst`, work.

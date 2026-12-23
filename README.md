@@ -28,6 +28,10 @@ docker compose -f test/docker-compose.yml down
 3. `npx vercel env add CREATE_KEY production` with a long random value.
 4. `npx vercel --prod`.
 
+`server/vercel.json` names the framework, which a project made from the command
+line does not detect on its own, and runs the function in Singapore (`sin1`).
+Pick the region closest to your Redis database.
+
 Use the production URL with `--server`. Preview URLs may require a Vercel login.
 Redeploy after changing environment variables.
 
