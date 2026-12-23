@@ -1,12 +1,14 @@
 // Reads local usage through the pinned ccusage. Only the fields listed in
 // toRow() ever leave this module.
 import { execFile } from 'node:child_process';
-import { createRequire } from 'node:module';
-import { homedir } from 'node:os';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { ensureNativeBinaryExecutable, resolveCliRuntime } from 'ccusage/src/cli.js';
 
 const run = promisify(execFile);
-const ccusage = createRequire(import.meta.url).resolve('ccusage/src/cli.js');
+const LIMIT_MS = 2 * 60 * 1000;
 // The server's limit. A longer history keeps its newest rows.
 const MAX_ROWS = 5000;
 
@@ -33,16 +35,44 @@ function toRow(date, tool, m) {
   return row;
 }
 
-export async function collectRows(timezone) {
-  // No --since: every tool's whole history, so the board can show all time.
-  const args = [ccusage, 'daily', '--json', '--by-agent', `--timezone=${timezone}`];
-  const { stdout } = await run(process.execPath, args, {
-    // Run from home so a ccusage config in the current folder is not picked up.
-    cwd: homedir(),
-    env: { ...process.env, DO_NOT_TRACK: '1' },
-    maxBuffer: 64 * 1024 * 1024,
-    windowsHide: true,
-  });
+// The native program itself. ccusage's own launcher starts it as a child, which
+// would live on when only the launcher is stopped.
+function nativeCcusage() {
+  const { command, errorMessage } = resolveCliRuntime({ argv: [] });
+  const problem = errorMessage ?? ensureNativeBinaryExecutable({ binaryPath: command });
+  if (problem) throw new Error(problem.trim());
+  return [command];
+}
+
+async function runCcusage(timezone, [file, ...first], limitMs) {
+  const folder = await mkdtemp(join(tmpdir(), 'token-arena-'));
+  try {
+    // An empty config replaces the user's own, which could hide days or tools.
+    const config = join(folder, 'ccusage.json');
+    await writeFile(config, '{}');
+    // No --since: every tool's whole history, so the board can show all time.
+    const args = [...first, 'daily', '--json', '--by-agent', `--timezone=${timezone}`, '--config', config];
+    return await run(file, args, {
+      cwd: homedir(),
+      env: { ...process.env, DO_NOT_TRACK: '1' },
+      maxBuffer: 64 * 1024 * 1024,
+      timeout: limitMs,
+      killSignal: 'SIGKILL',
+      windowsHide: true,
+    });
+  } catch (err) {
+    if (err.killed) throw new Error(`ccusage took longer than ${limitMs / 1000} seconds and was stopped`);
+    throw new Error(`ccusage failed: ${err.stderr?.trim().slice(0, 200) || `it ended with ${err.code ?? err.signal}`}`);
+  } finally {
+    await rm(folder, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+// `command` and `limitMs` are there for the tests.
+export async function collectRows(timezone, { command = nativeCcusage(), limitMs = LIMIT_MS } = {}) {
+  const { stdout, stderr } = await runCcusage(timezone, command, limitMs);
+  // Warnings, such as prices that could not be downloaded. They stay here.
+  if (stderr.trim()) console.error(stderr.trim());
   const report = JSON.parse(stdout);
   if (!Array.isArray(report.daily)) throw new Error('unexpected ccusage output: no daily list');
 
