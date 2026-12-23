@@ -109,7 +109,7 @@ export const joinPage = () =>
       ${download}
       <ol class="steps">
         <li><span>Download Token Arena and run it.</span></li>
-        <li><span>Copy this page's whole address into <b>Invite link</b>.</span></li>
+        <li><span>Copy this page's whole address into <b>Link</b>.</span></li>
         <li><span>Type your name and press <b>Join</b>.</span></li>
       </ol>
       ${warning}
@@ -130,8 +130,8 @@ export const devicePage = () =>
       <p class="muted">For a second Windows PC of yours. Its usage is added to your name.</p>
       <ol class="steps">
         <li><span>Download Token Arena on this computer and run it.</span></li>
-        <li><span>Copy this page's whole address into <b>Invite link</b>.</span></li>
-        <li><span>Press <b>Join</b>. You keep the name you already have.</span></li>
+        <li><span>Copy this page's whole address into <b>Link</b>.</span></li>
+        <li><span>Press <b>Add this computer</b>. You keep the name you already have.</span></li>
       </ol>
       ${download}
       <div class="box">

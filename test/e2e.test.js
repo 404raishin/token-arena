@@ -265,7 +265,7 @@ test('invite links land on a page without scripts', async () => {
   const page = await fetch(`${SERVER}/join`);
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-security-policy'), /default-src 'none'/);
-  assert.match(await page.text(), /Invite link/);
+  assert.match(await page.text(), /<b>Link<\/b>/);
 });
 
 test('plain http is refused except for localhost', async () => {

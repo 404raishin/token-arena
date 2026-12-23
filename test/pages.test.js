@@ -83,7 +83,7 @@ test('every page has the security headers, the icon and preview tags', async () 
   }
   const join = (await get('/join')).body;
   assert.ok(join.indexOf('You need a Windows PC') < join.indexOf('class="button"'));
-  for (const text of ['Invite link', 'Run anyway', 'Smart App Control', 'href="/privacy"', '-setup.exe"', '/releases/tag/']) {
+  for (const text of ['<b>Link</b>', 'Run anyway', 'Smart App Control', 'href="/privacy"', '-setup.exe"', '/releases/tag/']) {
     assert.ok(join.includes(text), text);
   }
 });
