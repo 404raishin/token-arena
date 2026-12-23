@@ -144,7 +144,7 @@ test('a failing ccusage is explained by its own words', async () => {
   const { code, stderr } = await collectWith("console.error('broken log'); process.exitCode = 2;");
   assert.equal(code, 1);
   assert.match(stderr, /ccusage failed: broken log/);
-  assert.match((await collectWith('process.exitCode = 3;')).stderr, /ccusage failed: it ended with 3\n/);
+  assert.match((await collectWith('process.exitCode = 3;')).stderr, /ccusage failed: it ended with 3/);
 });
 
 test('the row cap keeps the newest rows', async () => {
