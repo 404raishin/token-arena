@@ -53,7 +53,7 @@ main::-webkit-scrollbar, pre::-webkit-scrollbar { width: 0; height: 0; }
 
 .label { color: var(--muted); font-size: 11px; letter-spacing: 0.06em; }
 .muted { color: var(--muted); }
-.note { color: var(--muted); font-size: 11px; }
+.note { color: var(--muted); font-size: 12px; }
 .error { color: var(--red); overflow-wrap: anywhere; }
 .error:empty { display: none; }
 
