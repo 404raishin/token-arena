@@ -75,6 +75,19 @@ function history(summary, today) {
   return result;
 }
 
+// Days in a row with usage. The run still counts while today has none yet. The
+// summary may be older than today, or hold a day that was still to come.
+function streak({ days, run }, today) {
+  const used = (date) => Object.values(days[date] ?? {}).some(([tokens]) => tokens > 0);
+  let date = used(today) ? today : addDays(today, -1);
+  let count = 0;
+  while (date !== run.end && used(date)) {
+    count += 1;
+    date = addDays(date, -1);
+  }
+  return date === run.end ? count + run.days : count;
+}
+
 // `members`: [{name, summary}]
 export function buildBoard(group, members, now = new Date()) {
   const today = todayIn(group.timezone, now);
@@ -91,8 +104,7 @@ export function buildBoard(group, members, now = new Date()) {
     members: members.map(({ name, summary }) => ({
       name,
       syncedAt: summary.at,
-      // A run still counts while today has no usage yet.
-      streak: summary.run.end && summary.run.end >= addDays(today, -1) ? summary.run.days : 0,
+      streak: streak(summary, today),
       ...Object.fromEntries(
         RANGES.map((r) => [r.key, totals(summary, r.days && addDays(today, 1 - r.days), today)]),
       ),

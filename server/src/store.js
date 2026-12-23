@@ -6,7 +6,8 @@
 //   ta:token:{sha256}       {gid, uid, dev, v}
 //   ta:members:{gid}        hash  n:{lowercased name} -> {uid, name, token: sha256}
 //   ta:rejoin:{gid}:{lowercased name}   {uid}, expires
-//   ta:code:{sha256}        {gid, uid}, expires: adds a computer to a member
+//   ta:code:{sha256}        {gid, uid, by}, expires: adds a computer to a member;
+//                           by = token hash of the computer that made it
 //   ta:devices:{gid}        hash  {uid}:{dev} -> {token: sha256 or null}
 //   ta:usage:{gid}:{uid}    hash  {date}:{tool} -> [rows], synced -> {at}
 //   ta:usage:{gid}:{uid}:{dev}   the same, for a member's other computers
@@ -50,6 +51,10 @@ export function createStore(redis) {
     Object.entries((await redis.hgetall(devicesKey(gid))) ?? {})
       .filter(([field]) => field.startsWith(`${uid}:`))
       .map(([field, { token }]) => ({ field, dev: field.slice(uid.length + 1), token }));
+
+  // Computers that can sync. The first one counts until it is signed out (null).
+  const activeCount = (member, devices) =>
+    devices.filter(({ token }) => token).length + (member.token === null ? 0 : 1);
 
   const addMember = async (gid, name) => {
     const members = membersKey(gid);
@@ -160,9 +165,9 @@ export function createStore(redis) {
     },
 
     // A code that adds one more computer to this member.
-    async deviceCode({ gid, uid }) {
+    async deviceCode({ gid, uid, hash }) {
       const code = randomId(16);
-      await redis.set(codeKey(sha256(code)), { gid, uid }, { ex: DEVICE_SECONDS });
+      await redis.set(codeKey(sha256(code)), { gid, uid, by: hash }, { ex: DEVICE_SECONDS });
       return code;
     },
 
@@ -170,18 +175,26 @@ export function createStore(redis) {
       const unknown = { error: 'unknown or used link' };
       const target = await redis.getdel(codeKey(sha256(code)));
       if (!target) return unknown;
-      const { gid, uid } = target;
+      const { gid, uid, by } = target;
+      // Signing a computer out ends the links it made.
+      if (!(await redis.get(tokenKey(by)))) return unknown;
       const group = await redis.get(groupKey(gid));
       const member = (await findMember(gid, uid))?.[1];
       if (!group || !member) return unknown;
       const devices = await devicesOf(gid, uid);
-      const active = devices.filter(({ token }) => token).length + 1;
-      if (active >= MAX_COMPUTERS || devices.length + 1 >= MAX_SLOTS) return { error: 'too many computers' };
+      const full = { error: 'too many computers' };
+      if (activeCount(member, devices) >= MAX_COMPUTERS || devices.length + 1 >= MAX_SLOTS) return full;
       const token = randomId(32);
       const hash = sha256(token);
       const dev = randomId(4);
       await redis.set(tokenKey(hash), { gid, uid, dev, v: 1 });
       await redis.hset(devicesKey(gid), { [`${uid}:${dev}`]: { token: hash } });
+      // Two computers at once can both pass the first check.
+      if (activeCount(member, await devicesOf(gid, uid)) > MAX_COMPUTERS) {
+        await redis.hdel(devicesKey(gid), `${uid}:${dev}`);
+        await redis.del(tokenKey(hash));
+        return full;
+      }
       return { gid, token, group, name: member.name };
     },
 
@@ -212,7 +225,7 @@ export function createStore(redis) {
         await redis.hset(membersKey(who.gid), { [field]: { ...member, token: hash } });
         await redis.set(tokenKey(hash), { ...who, v: 1 });
       }
-      return who;
+      return who && { ...who, hash };
     },
 
     group: (gid) => redis.get(groupKey(gid)),

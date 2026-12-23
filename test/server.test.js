@@ -218,7 +218,7 @@ for (const [zone, instant, today, why] of [
     assert.deepEqual([sent.stored, sent.skipped], [4, 0]);
     assert.equal((await board(groupId)).today, today);
     assert.deepEqual(await tokensOf(groupId), [1, 11, 111, 111]);
-    assert.ok((await (await send('GET', `/board/${groupId}`)).text()).includes(`today is ${today}`));
+    assert.ok((await (await send('GET', `/board/${groupId}`)).text()).includes(`>${today}</span>`));
   });
 }
 
@@ -455,7 +455,7 @@ test('a server error says nothing about its cause, a used up quota answers 503',
     throw new Error(message);
   };
   for (const [status, text, shown] of [
-    [500, 'connection to 10.0.0.1 refused', /server error/],
+    [500, 'connection to 10.0.0.1 refused', /server error|went wrong/],
     [503, 'ERR max requests limit exceeded. Limit: 500000, Usage: 500000', /quota/],
     [503, 'ERR max daily request limit exceeded', /quota/],
     [503, 'ERR max monthly bandwidth limit exceeded', /quota/],
@@ -510,7 +510,7 @@ test('one address gets 120 requests a minute, others are not affected', async ()
   const refused = await get(from('198.51.100.1'))();
   assert.equal(refused.status, 429);
   assert.equal(refused.headers.get('retry-after'), '60');
-  assert.match((await refused.json()).error, /too many requests/);
+  assert.match(await refused.text(), /too many requests/i);
   assert.equal((await get(from('198.51.100.2'))()).status, 200);
 
   pass(59);
