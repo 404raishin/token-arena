@@ -2,6 +2,7 @@
 //! token or the invite code.
 pub mod backend;
 
+use backend::log;
 use serde::Serialize;
 use std::{
     fs,
@@ -13,19 +14,22 @@ use std::{
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, WindowEvent,
+    AppHandle, Emitter, Manager, RunEvent, WindowEvent,
 };
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_clipboard_manager::ClipboardExt as _;
 use tauri_plugin_opener::OpenerExt as _;
 
-const SYNC_EVERY: Duration = Duration::from_secs(15 * 60);
+const DOWNLOAD: &str = "https://github.com/404raishin/token-arena/releases/latest";
 
 #[derive(Default, Clone)]
 struct Status {
     syncing: bool,
+    last_try: Option<SystemTime>,
     last_sync: Option<u64>,
     last_error: Option<String>,
+    /// Failed syncs in a row.
+    failures: u32,
 }
 
 #[derive(Default)]
@@ -46,6 +50,9 @@ struct View {
     syncing: bool,
     last_sync: Option<u64>,
     last_error: Option<String>,
+    version: String,
+    /// The host name only, for display.
+    server: String,
 }
 
 fn view(app: &AppHandle) -> Result<View, String> {
@@ -55,22 +62,25 @@ fn view(app: &AppHandle) -> Result<View, String> {
         joined: config.is_some(),
         can_invite: config.as_ref().is_some_and(|c| c.invite_code.is_some()),
         group_name: config.as_ref().map(|c| c.group_name.clone()).unwrap_or_default(),
+        server: config.as_ref().map(|c| backend::api::host(&c.server)).unwrap_or_default(),
         name: config.map(|c| c.name).unwrap_or_default(),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         syncing: status.syncing,
         last_sync: status.last_sync,
         last_error: status.last_error,
+        version: app.package_info().version.to_string(),
     })
+}
+
+/// Writes a failure to the local log on its way to the window.
+fn logged<T>(what: &str, result: Result<T, String>) -> Result<T, String> {
+    result.inspect_err(|e| log::line(&format!("{what} failed: {e}")))
 }
 
 /// The bundled ccusage sits next to our own executable.
 fn ccusage() -> Result<PathBuf, String> {
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     Ok(me.with_file_name("ccusage.exe"))
-}
-
-fn config() -> Result<backend::config::Config, String> {
-    backend::config::read()?.ok_or_else(|| "not in a group yet".to_string())
 }
 
 /// Runs one sync on the calling thread. Returns at once if one is running.
@@ -81,44 +91,69 @@ fn sync(app: &AppHandle) {
         Err(TryLockError::Poisoned(p)) => p.into_inner(),
         Err(TryLockError::WouldBlock) => return,
     };
-    state.status.lock().unwrap().syncing = true;
+    {
+        let mut status = state.status.lock().unwrap();
+        status.syncing = true;
+        status.last_try = Some(SystemTime::now());
+    }
     let _ = app.emit("sync", ());
-    let result = ccusage().and_then(|path| backend::sync(&path));
+    let result = logged("sync", ccusage().and_then(|path| backend::sync(&path)));
     {
         let mut status = state.status.lock().unwrap();
         status.syncing = false;
         match result {
-            Ok(_) => {
+            Ok(done) => {
+                log::line(&format!("sync: {} rows stored, {} skipped", done.stored, done.skipped));
+                status.failures = 0;
                 status.last_error = None;
                 status.last_sync = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .ok()
                     .map(|d| d.as_millis() as u64);
             }
-            Err(e) => status.last_error = Some(e),
+            Err(e) => {
+                status.failures = status.failures.saturating_add(1);
+                status.last_error = Some(e);
+            }
         }
     }
     let _ = app.emit("sync", ());
 }
 
+/// A sync someone asked for. If it fails, the short waits start over.
+fn sync_by_hand(app: &AppHandle) {
+    app.state::<App>().status.lock().unwrap().failures = 0;
+    sync(app);
+}
+
 fn sync_in_background(app: &AppHandle) {
     let app = app.clone();
-    thread::spawn(move || sync(&app));
+    thread::spawn(move || sync_by_hand(&app));
+}
+
+/// The wait before the next sync: 15 minutes, or 1, 2, 4 and 8 after a failure.
+fn wait_after(failures: u32) -> Duration {
+    let minutes = match failures {
+        1..=4 => 1 << (failures - 1),
+        _ => 15,
+    };
+    Duration::from_secs(minutes * 60)
 }
 
 /// Checks the wall clock in short steps, so a sync that fell due while the PC
 /// slept runs soon after it wakes.
 fn start_timer(app: AppHandle) {
-    thread::spawn(move || {
-        let mut last: Option<SystemTime> = None;
-        loop {
-            let due = last.map_or(true, |t| t.elapsed().map_or(true, |d| d >= SYNC_EVERY));
-            if due && matches!(backend::config::read(), Ok(Some(_))) {
-                last = Some(SystemTime::now());
-                sync(&app);
-            }
-            thread::sleep(Duration::from_secs(20));
+    thread::spawn(move || loop {
+        let (last, failures) = {
+            let status = app.state::<App>().status.lock().unwrap().clone();
+            (status.last_try, status.failures)
+        };
+        let due = last.map_or(true, |t| t.elapsed().map_or(true, |d| d >= wait_after(failures)));
+        // An unreadable config also goes to `sync`, which reports it.
+        if due && !matches!(backend::config::read(), Ok(None)) {
+            sync(&app);
         }
+        thread::sleep(Duration::from_secs(20));
     });
 }
 
@@ -136,29 +171,65 @@ fn show(app: &AppHandle) {
 fn remember_autostart(app: &AppHandle, wanted: bool) {
     let Ok(dir) = app.path().app_config_dir() else { return };
     let marker = dir.join("autostart");
-    if wanted {
-        let _ = fs::create_dir_all(&dir).and_then(|()| fs::write(&marker, ""));
+    let done = if wanted {
+        fs::create_dir_all(&dir).and_then(|()| fs::write(&marker, ""))
+    } else if marker.exists() {
+        fs::remove_file(&marker)
     } else {
-        let _ = fs::remove_file(&marker);
-    }
+        Ok(())
+    };
+    let _ = logged("remembering autostart", done.map_err(|e| e.to_string()));
+}
+
+/// Task Manager keeps its on/off switch in a value of its own, which outlives
+/// the startup entry. Off is stored with the time it was switched off.
+fn switched_off(approval: &[u8]) -> bool {
+    approval.len() >= 8 && approval[approval.len() - 8..].iter().any(|b| *b != 0)
 }
 
 /// Puts a startup entry back that an upgrade deleted. An entry that is still
-/// there wins, so switching it off in Task Manager is respected.
+/// there wins, and so does switching it off in Task Manager.
 #[cfg(windows)]
 fn restore_autostart(app: &AppHandle) {
     // A development build would register itself.
     if cfg!(debug_assertions) {
         return;
     }
-    let entry = windows_registry::CURRENT_USER
-        .open(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run")
-        .and_then(|key| key.get_string(&app.package_info().name));
-    if entry.is_ok() {
-        remember_autostart(app, app.autolaunch().is_enabled().unwrap_or(true));
-    } else if app.path().app_config_dir().is_ok_and(|dir| dir.join("autostart").exists()) {
-        let _ = app.autolaunch().enable();
+    const NOT_FOUND: i32 = 0x8007_0002_u32 as i32;
+    let windows = r"SOFTWARE\Microsoft\Windows\CurrentVersion";
+    let value = |key: &str| {
+        windows_registry::CURRENT_USER
+            .open(format!(r"{windows}\{key}"))
+            .and_then(|key| key.get_value(&app.package_info().name))
+    };
+    match value("Run") {
+        Ok(_) => {
+            if let Ok(enabled) = app.autolaunch().is_enabled() {
+                remember_autostart(app, enabled);
+            }
+        }
+        // Any other error says nothing about the entry.
+        Err(e) if e.code().0 != NOT_FOUND => {}
+        Err(_) if !app.path().app_config_dir().is_ok_and(|dir| dir.join("autostart").exists()) => {}
+        Err(_) if value(r"Explorer\StartupApproved\Run").is_ok_and(|v| switched_off(&v)) => {
+            remember_autostart(app, false);
+        }
+        Err(_) => {
+            let _ = logged("restoring autostart", app.autolaunch().enable().map_err(|e| e.to_string()));
+        }
     }
+}
+
+fn change_autostart(app: &AppHandle, enabled: bool) -> Result<(), String> {
+    let launcher = app.autolaunch();
+    let result = if enabled { launcher.enable() } else { launcher.disable() };
+    logged("changing autostart", result.map_err(|e| e.to_string()))?;
+    remember_autostart(app, enabled);
+    Ok(())
+}
+
+fn copy(app: &AppHandle, text: String) -> Result<(), String> {
+    app.clipboard().write_text(text).map_err(|e| e.to_string())
 }
 
 // `async` keeps these off the window's thread: a scan takes a few seconds.
@@ -169,57 +240,68 @@ fn state(app: AppHandle) -> Result<View, String> {
 
 #[tauri::command(async)]
 fn join(app: AppHandle, link: String, name: String, autostart: bool) -> Result<View, String> {
-    backend::join(&link, &name)?;
+    logged("join", backend::join(&link, &name))?;
     // Joining worked, so a refused startup entry is not an error.
-    if autostart && app.autolaunch().enable().is_ok() {
-        remember_autostart(&app, true);
-    }
+    let _ = change_autostart(&app, autostart);
     sync_in_background(&app);
     view(&app)
 }
 
 #[tauri::command(async)]
 fn sync_now(app: AppHandle) -> Result<View, String> {
-    sync(&app);
+    sync_by_hand(&app);
     view(&app)
 }
 
 #[tauri::command(async)]
 fn board() -> Result<serde_json::Value, String> {
-    let config = config()?;
-    backend::api::board(&config.server, &config.group_id)
+    backend::board()
 }
 
 #[tauri::command(async)]
 fn preview() -> Result<String, String> {
-    backend::payload(&ccusage()?, &config()?.timezone)
+    backend::payload(&ccusage()?)
 }
 
 #[tauri::command(async)]
 fn copy_invite(app: AppHandle) -> Result<(), String> {
-    let config = config()?;
-    let code = config.invite_code.ok_or("only the group creator can invite")?;
-    app.clipboard()
-        .write_text(format!("{}/join#{code}", config.server))
-        .map_err(|e| e.to_string())
+    copy(&app, backend::invite_link()?)
+}
+
+#[tauri::command(async)]
+fn copy_invite_message(app: AppHandle) -> Result<(), String> {
+    copy(&app, backend::invite_message()?)
+}
+
+#[tauri::command(async)]
+fn copy_device_link(app: AppHandle) -> Result<(), String> {
+    copy(&app, logged("making a device link", backend::device_link())?)
+}
+
+#[tauri::command(async)]
+fn sign_out_others() -> Result<u64, String> {
+    logged("signing out other computers", backend::sign_out_others())
 }
 
 #[tauri::command(async)]
 fn open_board(app: AppHandle) -> Result<(), String> {
-    let config = config()?;
-    let server = backend::api::server_url(&config.server)?;
-    app.opener()
-        .open_url(format!("{server}/board/{}", config.group_id), None::<&str>)
-        .map_err(|e| e.to_string())
+    app.opener().open_url(backend::board_link()?, None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn open_download(app: AppHandle) -> Result<(), String> {
+    app.opener().open_url(DOWNLOAD, None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn open_log(app: AppHandle) -> Result<(), String> {
+    let path = log::path().filter(|path| path.exists()).ok_or("there is no log yet")?;
+    app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
 fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
-    let launcher = app.autolaunch();
-    let result = if enabled { launcher.enable() } else { launcher.disable() };
-    result.map_err(|e| e.to_string())?;
-    remember_autostart(&app, enabled);
-    Ok(())
+    change_autostart(&app, enabled)
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -235,7 +317,10 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show(app),
             "sync" => sync_in_background(app),
-            "quit" => app.exit(0),
+            "quit" => {
+                backend::usage::stop();
+                app.exit(0)
+            }
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -254,8 +339,13 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 
 pub fn run() {
     tauri::Builder::default()
-        // Must be first: a second launch only brings the first one forward.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        // Must be first: a second launch only brings the first one forward,
+        // unless Windows started it.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !args.iter().any(|a| a == "--hidden") {
+                show(app);
+            }
+        }))
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--hidden"]),
@@ -270,10 +360,19 @@ pub fn run() {
             board,
             preview,
             copy_invite,
+            copy_invite_message,
+            copy_device_link,
+            sign_out_others,
             open_board,
+            open_download,
+            open_log,
             set_autostart
         ])
         .setup(|app| {
+            if let Ok(dir) = app.path().app_log_dir() {
+                log::init(dir.join("token-arena.log"));
+            }
+            log::line(&format!("started version {}", app.package_info().version));
             build_tray(app.handle())?;
             #[cfg(windows)]
             restore_autostart(app.handle());
@@ -289,6 +388,30 @@ pub fn run() {
                 let _ = window.hide();
             }
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Token Arena");
+        .build(tauri::generate_context!())
+        .expect("error while running Token Arena")
+        .run(|_, event| {
+            if let RunEvent::Exit = event {
+                backend::usage::stop();
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_sync_is_tried_again_sooner() {
+        let minutes: Vec<u64> = (0..7).map(|failures| wait_after(failures).as_secs() / 60).collect();
+        assert_eq!(minutes, [15, 1, 2, 4, 8, 15, 15]);
+        assert_eq!(wait_after(u32::MAX), wait_after(0));
+    }
+
+    #[test]
+    fn reads_task_managers_switch() {
+        assert!(!switched_off(&[2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+        assert!(switched_off(&[3, 0, 0, 0, 0x10, 0x9a, 0x3b, 0x52, 0xd4, 0x71, 0xdc, 1]));
+        assert!(!switched_off(&[]));
+    }
 }

@@ -22,12 +22,24 @@ const ZONE = 'Asia/Kuala_Lumpur';
 let server;
 let owner;
 let friend;
+const homes = [];
+
+function makeHome() {
+  const home = mkdtempSync(join(tmpdir(), 'token-arena-desktop-'));
+  homes.push(home);
+  return home;
+}
 
 const envFor = (home, extra = {}) => {
   const env = { ...process.env, HOME: home, USERPROFILE: home, DO_NOT_TRACK: '1', ...extra };
   delete env.CLAUDE_CONFIG_DIR;
   delete env.CODEX_HOME;
   delete env.XDG_CONFIG_HOME;
+  delete env.XDG_DATA_HOME;
+  // Some tools keep logs under AppData: keep the real ones out of the test.
+  env.APPDATA = join(home, 'AppData', 'Roaming');
+  env.LOCALAPPDATA = join(home, 'AppData', 'Local');
+  if (!extra.TOKEN_ARENA_CREATE_KEY) delete env.TOKEN_ARENA_CREATE_KEY;
   return env;
 };
 const cli = async (home, args, extra) => (await run(process.execPath, [CLI, ...args], { env: envFor(home, extra) })).stdout;
@@ -77,8 +89,8 @@ before(async () => {
     server.stdout.once('data', resolve);
     server.once('exit', (code) => reject(new Error(`server exited with ${code}`)));
   });
-  owner = mkdtempSync(join(tmpdir(), 'token-arena-owner-'));
-  friend = mkdtempSync(join(tmpdir(), 'token-arena-friend-'));
+  owner = makeHome();
+  friend = makeHome();
   logs(owner, 100);
   logs(friend, 7000);
   await cli(owner, ['create', '--server', SERVER, '--name', 'owner', '--group', 'App crew', '--timezone', ZONE], {
@@ -88,11 +100,11 @@ before(async () => {
 
 after(() => {
   server?.kill();
-  for (const home of [owner, friend]) if (home) rmSync(home, { recursive: true, force: true });
+  for (const home of homes) rmSync(home, { recursive: true, force: true, maxRetries: 5 });
 });
 
 test('the app builds the same payload as the CLI', async () => {
-  const fromApp = JSON.parse(await app(owner, 'payload', ZONE));
+  const fromApp = JSON.parse(await app(owner, 'payload'));
   const fromCli = JSON.parse(await cli(owner, ['sync', '--dry-run']));
   assert.ok(fromCli.rows.length >= 2);
   assert.deepEqual(sorted(fromApp.rows), sorted(fromCli.rows));
@@ -117,15 +129,87 @@ test('join by invite link, sync twice, the CLI reads the config', async () => {
   assert.ok(!('inviteCode' in joined));
 
   const board = await (await fetch(`${SERVER}/api/board/${joined.groupId}`)).json();
-  const tokens = Object.fromEntries(board.members.map((m) => [m.name, m.today.tokens]));
+  const tokens = Object.fromEntries(board.members.map((m) => [m.name, m.total.tokens]));
   assert.ok(tokens.friend > tokens.owner && tokens.owner > 0, JSON.stringify(tokens));
   assert.match(await cli(friend, ['board']), /friend/);
 });
 
 test('a taken name is refused and nothing is saved', async () => {
-  const other = mkdtempSync(join(tmpdir(), 'token-arena-other-'));
+  const other = makeHome();
   const link = `${SERVER}/join#${config(owner).inviteCode}`;
   assert.match(await appError(other, 'join', link, 'OWNER'), /409/);
   assert.ok(!existsSync(join(other, '.token-arena', 'config.json')));
-  rmSync(other, { recursive: true, force: true });
+});
+
+test("the app's board call returns the group", async () => {
+  const board = JSON.parse(await app(owner, 'board'));
+  assert.equal(board.groupName, 'App crew');
+  assert.equal(board.timezone, ZONE);
+  assert.ok(board.members.some((m) => m.name === 'owner'));
+  assert.match(await appError(makeHome(), 'board'), /not in a group/);
+});
+
+test('only the group creator can copy an invite message', async () => {
+  const message = await app(owner, 'invite-message');
+  assert.ok(message.includes('"App crew"') && message.endsWith(`${SERVER}/join#${config(owner).inviteCode}`), message);
+  assert.match(await appError(friend, 'invite-message'), /only the group creator/);
+});
+
+test("the user's own ccusage settings are ignored", async () => {
+  const home = makeHome();
+  logs(home, 300);
+  mkdirSync(join(home, '.token-arena'));
+  writeFileSync(join(home, '.token-arena', 'config.json'), JSON.stringify(config(owner)));
+  const before = JSON.parse(await app(home, 'payload'));
+  const settings = join(home, '.claude', 'ccusage.json');
+  writeFileSync(settings, '{"defaults":{"until":"2000-01-01"}}');
+
+  // Without our own --config these settings do hide everything.
+  const plain = await run(CCUSAGE, ['daily', '--json', '--by-agent'], { env: envFor(home), cwd: home });
+  assert.deepEqual(JSON.parse(plain.stdout).daily, []);
+
+  const after = JSON.parse(await app(home, 'payload'));
+  assert.ok(after.rows.length >= 2);
+  assert.deepEqual(sorted(after.rows), sorted(before.rows));
+  assert.equal(readFileSync(settings, 'utf8'), '{"defaults":{"until":"2000-01-01"}}');
+});
+
+test('a config with an odd time zone or group id is refused', async () => {
+  const home = makeHome();
+  mkdirSync(join(home, '.token-arena'));
+  for (const [change, error] of [
+    [{ timezone: '--config=x' }, /time zone is not valid/],
+    [{ groupId: '../usage' }, /group id is not valid/],
+    [{ server: 'https://me:pw@arena.example' }, /user name or password/],
+  ]) {
+    writeFileSync(join(home, '.token-arena', 'config.json'), JSON.stringify({ ...config(owner), ...change }));
+    assert.match(await appError(home, 'sync'), error);
+  }
+});
+
+test('a device link adds a computer to the same member, until it is signed out', async () => {
+  const second = makeHome();
+  logs(second, 40_000);
+  const tokensOf = async () => JSON.parse(await app(owner, 'board')).members.find((m) => m.name === 'owner').total.tokens;
+  await app(owner, 'sync');
+  const alone = await tokensOf();
+
+  const link = await app(owner, 'device-link');
+  assert.match(link, new RegExp(`^${SERVER}/device#[0-9a-f]{32}$`));
+  assert.equal(await app(second, 'join', link, 'ignored'), 'App crew');
+  const [first, joined] = [config(owner), config(second)];
+  assert.equal(joined.name, 'owner');
+  assert.equal(joined.groupId, first.groupId);
+  assert.equal(joined.timezone, ZONE);
+  assert.notEqual(joined.token, first.token);
+  assert.deepEqual(Object.keys(joined), Object.keys(config(friend)));
+  assert.match(await appError(makeHome(), 'join', link, 'x'), /404/, 'the link works once');
+
+  await app(second, 'sync');
+  assert.ok((await tokensOf()) >= alone + 40_000);
+
+  assert.equal(await app(owner, 'sign-out-others'), '1');
+  assert.match(await appError(second, 'sync'), /401/);
+  await app(owner, 'sync');
+  assert.ok((await tokensOf()) >= alone + 40_000, 'its usage stays counted');
 });
