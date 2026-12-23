@@ -37,7 +37,8 @@ function daily(member, by) {
 function change(days) {
   const before = add(days.slice(16, 23));
   if (!before) return '';
-  const percent = Math.round((add(days.slice(23)) / before - 1) * 100);
+  // `|| 0`: a tiny drop rounds to -0, which would read "-0%".
+  const percent = Math.round((add(days.slice(23)) / before - 1) * 100) || 0;
   return `${percent > 0 ? '+' : ''}${count.format(percent)}% vs the 7 days before`;
 }
 

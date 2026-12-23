@@ -127,6 +127,14 @@ test('by= changes order, totals and figures; an unknown value means tokens', asy
   for (const query of ['?by=nonsense', '?by=__proto__', '?by=']) assert.equal(await board(query), await board(''), query);
 });
 
+test('a tiny drop reads 0%, not -0%', async () => {
+  const { groupId, token } = await newGroup();
+  await put(token, [row('2026-06-05', 1000), row('2026-06-14', 998)]);
+  const week = panel((await get(`/board/${groupId}`)).body, 'week');
+  assert.ok(week.includes('>0% vs the 7 days before'));
+  assert.ok(!week.includes('-0%'));
+});
+
 test('equal figures are ranked by name', async () => {
   const { groupId, code, token } = await newGroup();
   const zed = await api('POST', '/api/join', { code, name: 'Zed' });
@@ -201,10 +209,10 @@ test('missing pages and groups get a page with a way home', async () => {
 test('server errors get their own page', async (t) => {
   t.mock.method(console, 'error', () => {});
   const cases = [
-    ['boom', 500, 'server error'],
-    ['ERR max requests limit exceeded', 503, 'database quota is used up'],
+    ['boom', 500, 'Something went wrong', 'The fault is on our side.'],
+    ['ERR max requests limit exceeded', 503, 'Out of free quota', 'until the next day or month'],
   ];
-  for (const [error, status, text] of cases) {
+  for (const [error, status, title, hint] of cases) {
     const broken = createRoutes({
       redis: { get: async () => Promise.reject(new Error(error)), hgetall: async () => null },
       createKey: KEY,
@@ -213,6 +221,6 @@ test('server errors get their own page', async (t) => {
     const body = await res.text();
     assert.equal(res.status, status);
     assertSafe({ headers: res.headers, body }, `${status}`);
-    assert.ok(body.includes('<h1>Something went wrong</h1>') && body.includes(text), body.slice(-600));
+    assert.ok(body.includes(`<h1>${title}</h1>`) && body.includes(hint), body.slice(-600));
   }
 });

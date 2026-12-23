@@ -23,7 +23,7 @@ a { color: inherit; }
 h1 { font: 700 30px/1.2 "Segoe UI", system-ui, sans-serif; margin: 28px 0 8px; text-wrap: balance; }
 h2.head { font-size: 11px; font-weight: 400; letter-spacing: 0.06em; color: var(--muted); margin: 26px 0 6px; }
 p { text-wrap: pretty; }
-p + p { margin-top: 8px; }
+p + p, ul + p { margin-top: 8px; }
 .button { display: flex; align-items: center; justify-content: center; min-height: 44px; margin-top: 22px; padding: 12px; border-radius: 8px; background: var(--text); color: var(--on-strong); font-weight: 700; text-align: center; text-decoration: none; }
 .button:hover { background: var(--strong); }
 a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
@@ -117,7 +117,7 @@ export const joinPage = () =>
       <p>Everyone who has the group's board link, without signing in. The group's owner can also remove members.</p>
       <h2 class="head">WHAT IS UPLOADED</h2>
       <p>Your name, and dates, tool names, model names, token counts and estimated cost, for all the history on your computer.</p>
-      <p class="muted">Never your prompts, replies, code, file names or project names.</p>
+      <p class="muted">Never your prompts, replies, code or project names, or the names of your work's files.</p>
       <p><a class="link" href="/privacy">Read the privacy page</a></p>`,
     '',
     { description: 'You are invited to a token usage leaderboard. You need a Windows PC.' },
@@ -157,7 +157,7 @@ export const privacyPage = () =>
       </ul>
       <p>The server also notes when you last synced.</p>
       <h2 class="head">WHAT IS NOT</h2>
-      <p>Prompts, replies, code, file names, project names and conversations. Some tools name a local model by its file path: it is cut to the file name before upload.</p>
+      <p>Prompts, replies, code, conversations, project names, and the names or folders of your files. One exception: some tools name a local model by its file path, which is cut to the model's file name before upload.</p>
       <h2 class="head">WHO CAN SEE IT</h2>
       <p>Everyone who has the board link, without signing in: the group name, member names, figures per tool (the last 30 days day by day), totals, estimated cost, streaks and last sync times.</p>
       <p>The link stays the same, so someone who once had it can still open it.</p>
@@ -180,6 +180,11 @@ export const privacyPage = () =>
 const PROBLEMS = {
   'no such group': ['No such group', 'Check that you copied the whole board link, or ask a friend in the group for it.'],
   'page not found': ['Page not found', 'Check the address for a typing mistake.'],
+  'server error': ['Something went wrong', 'The fault is on our side. Try again in a little while.'],
+  "the server's free database quota is used up, try again later": [
+    'Out of free quota',
+    "The server's free database quota is used up. It can take until the next day or month to come back.",
+  ],
 };
 
 export function notFoundPage(message) {
