@@ -1,7 +1,7 @@
 {
   "name": "token-arena-friends",
-  "version": "0.1.0",
-  "description": "A small AI coding tool token usage leaderboard for friend groups",
+  "version": "0.3.0",
+  "description": "Command line client of token-arena, an AI coding tool token usage leaderboard for friend groups",
   "type": "module",
   "bin": { "token-arena": "bin/token-arena.js" },
   "files": ["bin", "src"],
