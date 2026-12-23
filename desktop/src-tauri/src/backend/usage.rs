@@ -56,13 +56,28 @@ struct Model {
     cost: f64,
 }
 
+/// Some tools name a local model by its file path, which can hold a user name.
+/// Only the file name is uploaded.
+fn public_model(name: String) -> String {
+    let b = name.as_bytes();
+    let drive = (2..b.len()).any(|i| {
+        b[i] == b'/' && b[i - 1] == b':' && b[i - 2].is_ascii_alphabetic() && (i == 2 || !b[i - 3].is_ascii_alphanumeric())
+    });
+    if !(drive || name.contains('\\') || name.starts_with(['/', '~']) || name.starts_with("file:")) {
+        return name;
+    }
+    let last = name.split(['\\', '/']).filter(|s| !s.is_empty()).last();
+    last.unwrap_or("local model").to_string()
+}
+
 pub fn parse_report(json: &[u8]) -> Result<Vec<Row>, String> {
     let report: Report =
         serde_json::from_slice(json).map_err(|e| format!("unexpected ccusage output: {e}"))?;
     let mut rows: Vec<Row> = Vec::new();
     for day in report.daily {
         for agent in day.agents {
-            for m in agent.model_breakdowns {
+            for mut m in agent.model_breakdowns {
+                m.model_name = public_model(m.model_name);
                 let seen = rows
                     .iter_mut()
                     .find(|r| r.date == day.period && r.tool == agent.agent && r.model == m.model_name);
@@ -97,7 +112,7 @@ pub fn collect(ccusage: &Path, timezone: &str) -> Result<Payload, String> {
     let mut command = Command::new(ccusage);
     command
         // No --since: every tool's whole history, so the board can show all time.
-        .args(["daily", "--json", "--by-agent", "--timezone", timezone])
+        .args(["daily", "--json", "--by-agent", &format!("--timezone={timezone}")])
         // Run from home so a ccusage config in the current folder is not picked up.
         .current_dir(super::config::home()?)
         .env("DO_NOT_TRACK", "1");
@@ -139,6 +154,23 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!((rows[0].input_tokens, rows[0].output_tokens, rows[0].cost_usd), (15, 4, 1.0));
         assert_eq!(rows[1].tool, "opencode");
+    }
+
+    #[test]
+    fn a_model_path_is_cut_to_its_file_name() {
+        for (name, want) in [
+            (r"C:\Users\someone\models\a.gguf", "a.gguf"),
+            ("C:/Users/someone/a.gguf", "a.gguf"),
+            ("local/C:/Users/someone/a.gguf", "a.gguf"),
+            ("/home/someone/a.gguf", "a.gguf"),
+            ("~/a.gguf", "a.gguf"),
+            ("file:///home/someone/a.gguf", "a.gguf"),
+            ("/", "local model"),
+            ("vendor/model:4b", "vendor/model:4b"),
+            ("claude-opus-5-6", "claude-opus-5-6"),
+        ] {
+            assert_eq!(public_model(name.to_string()), want);
+        }
     }
 
     #[test]

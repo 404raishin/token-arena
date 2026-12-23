@@ -7,6 +7,8 @@ const TOOL = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const COUNTS = ['inputTokens', 'outputTokens', 'cacheCreationTokens', 'cacheReadTokens'];
 const ROW_KEYS = ['date', 'tool', 'model', ...COUNTS, 'costUSD'];
 
+export const rowTokens = (r) => COUNTS.reduce((sum, k) => sum + r[k], 0);
+
 const fail = (message) => {
   throw new Invalid(message);
 };
@@ -26,7 +28,8 @@ function name(value, max, what) {
 }
 
 function timezone(value) {
-  if (typeof value !== 'string' || value.length > 64) fail('timezone is invalid');
+  // A name such as Asia/Tokyo: Intl also takes +08:00, but ccusage does not.
+  if (typeof value !== 'string' || !/^[A-Za-z][\w+/-]{0,63}$/.test(value)) fail('timezone is invalid');
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: value });
   } catch {
@@ -44,14 +47,20 @@ export function parseCreate(body) {
   };
 }
 
+export function parseMember(body) {
+  return name(object(body, ['name'], 'body').name, 24, 'name');
+}
+
 export function parseJoin(body) {
   const b = object(body, ['code', 'name'], 'body');
   if (typeof b.code !== 'string' || !/^[0-9a-f]{32}$/.test(b.code)) fail('invite code is invalid');
   return { code: b.code, name: name(b.name, 24, 'name') };
 }
 
-function row(value, oldest, newest) {
-  const r = object(value, ROW_KEYS, 'row');
+// Names come from local tools: tidy an odd one instead of losing its tokens.
+const cleanModel = (s) => [...s.replace(/\p{C}/gu, '').trim()].slice(0, 128).join('') || 'unknown';
+
+function row(r, oldest, newest) {
   const d = r.date;
   const realDate =
     typeof d === 'string' &&
@@ -60,19 +69,32 @@ function row(value, oldest, newest) {
     new Date(d).toISOString().startsWith(d);
   if (!realDate || d < oldest || d > newest) fail(`date must be between ${oldest} and ${newest}`);
   if (typeof r.tool !== 'string' || !TOOL.test(r.tool)) fail('tool is invalid');
-  if (typeof r.model !== 'string' || !/^[^\p{C}]{1,128}$/u.test(r.model)) fail('model is invalid');
+  if (typeof r.model !== 'string') fail('model is invalid');
   for (const k of COUNTS) {
     if (!Number.isSafeInteger(r[k]) || r[k] < 0 || r[k] > 1e13) fail(`${k} is invalid`);
   }
   if (!Number.isFinite(r.costUSD) || r.costUSD < 0 || r.costUSD > 1e7) fail('costUSD is invalid');
-  return Object.fromEntries(ROW_KEYS.map((k) => [k, r[k]]));
+  return { ...Object.fromEntries(ROW_KEYS.map((k) => [k, r[k]])), model: cleanModel(r.model) };
 }
 
+// Clients resend everything each time, so one odd row (a wrong clock, a damaged
+// log) must not block the rest: it is skipped and counted. An unknown field
+// still refuses the whole upload.
 export function parseUpload(body, { oldest, newest }) {
   const b = object(body, ['rows'], 'body');
   if (!Array.isArray(b.rows) || b.rows.length > MAX_ROWS) fail(`rows must be a list of at most ${MAX_ROWS}`);
-  const rows = b.rows.map((r) => row(r, oldest, newest));
-  const unique = new Set(rows.map((r) => JSON.stringify([r.date, r.tool, r.model])));
-  if (unique.size !== rows.length) fail('duplicate date/tool/model rows');
-  return rows;
+  const unique = new Set(b.rows.map((r) => JSON.stringify([object(r, ROW_KEYS, 'row').date, r.tool, r.model])));
+  if (unique.size !== b.rows.length) fail('duplicate date/tool/model rows');
+  const rows = [];
+  let reason;
+  for (const r of b.rows) {
+    try {
+      rows.push(row(r, oldest, newest));
+    } catch (err) {
+      if (!(err instanceof Invalid)) throw err;
+      reason ??= err.message;
+    }
+  }
+  if (reason && !rows.length) fail(reason);
+  return { rows, skipped: b.rows.length - rows.length };
 }

@@ -1,5 +1,5 @@
 // ~/.token-arena/config.json holds the server URL and this member's token.
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -16,5 +16,8 @@ export async function readConfig() {
 
 export async function writeConfig(config) {
   await mkdir(dirname(configPath()), { recursive: true, mode: 0o700 });
-  await writeFile(configPath(), `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  // Renamed into place, so a crash cannot leave a half-written token behind.
+  const temp = `${configPath()}.tmp`;
+  await writeFile(temp, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  await rename(temp, configPath());
 }

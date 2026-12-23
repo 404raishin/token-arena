@@ -10,6 +10,11 @@ const ccusage = createRequire(import.meta.url).resolve('ccusage/src/cli.js');
 // The server's limit. A longer history keeps its newest rows.
 const MAX_ROWS = 5000;
 
+// Some tools name a local model by its file path, which can hold a user name.
+// Only the file name is uploaded.
+const isPath = (s) => /\\|^[/~]|^file:|(?<![A-Za-z0-9])[A-Za-z]:\//.test(s);
+const publicModel = (s) => (isPath(s) ? s.split(/[\\/]/).filter(Boolean).pop() ?? 'local model' : s);
+
 function toRow(date, tool, m) {
   const row = {
     date,
@@ -24,12 +29,13 @@ function toRow(date, tool, m) {
   // Fail loudly if ccusage changes its output, instead of uploading blanks.
   const missing = Object.keys(row).find((k) => row[k] === undefined || row[k] === null);
   if (missing) throw new Error(`unexpected ccusage output: ${tool} row has no ${missing}`);
+  row.model = publicModel(row.model);
   return row;
 }
 
 export async function collectRows(timezone) {
   // No --since: every tool's whole history, so the board can show all time.
-  const args = [ccusage, 'daily', '--json', '--by-agent', '--timezone', timezone];
+  const args = [ccusage, 'daily', '--json', '--by-agent', `--timezone=${timezone}`];
   const { stdout } = await run(process.execPath, args, {
     // Run from home so a ccusage config in the current folder is not picked up.
     cwd: homedir(),

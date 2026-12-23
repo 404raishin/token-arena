@@ -11,7 +11,8 @@ Read PLAN.md for scope and HANDOFF.md for the current state.
   credentials, edit other tools' settings or install anything globally.
 - `ccusage` stays pinned to an exact version. After bumping it, run `npm test`
   and compare `sync --dry-run` with `ccusage claude daily` on real logs. It is
-  pinned in both `cli/` and `desktop/`: bump them together.
+  pinned in both `cli/` and `desktop/`: bump them together. Check that no tool
+  id changed: the server would count old days under both names.
 - Test with `npm test` against the Redis containers (see README.md).
 - Keep HANDOFF.md short and current. Record changes in commit message bodies.
 - The owner deploys and publishes.

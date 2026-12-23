@@ -45,8 +45,8 @@ The owner deploys and publishes.
 ## 0.2.0: every tool and all-time totals
 
 - Upload every tool ccusage reports, with all the history still on the machine.
-- The server keeps days it already has when they are older than 30 days,
-  because the tools delete old logs and a re-read would shrink them.
+- The server replaces today and yesterday on each sync. Older days can grow but
+  not shrink: tools delete their own logs.
 - Board: today, 7 days, 30 days and all time, with a figure per tool.
 - App: a TOTAL tab and a switch per tool. The switches filter the viewer's
   screen only; they do not change what is uploaded.

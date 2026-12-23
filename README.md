@@ -4,14 +4,14 @@ A small token usage leaderboard for friend groups, across the AI coding tools
 ccusage can read (Claude Code, Codex, OpenCode, Antigravity and more).
 Own code; ccclub is a design reference only.
 
-- `cli/`: the `token-arena` command friends run, published as `token-arena-friends`. See [cli/README.md](cli/README.md).
+- `cli/`: the command that creates and manages groups, and syncs without Windows. Not on npm. See [cli/README.md](cli/README.md).
 - `desktop/`: Windows tray app for friends: paste an invite link, done. See [desktop/README.md](desktop/README.md).
 - `server/`: Hono API and board page for Vercel with Upstash Redis.
 - `test/`: end-to-end tests.
 
 ## Local development
 
-Needs Node 20+ and Docker.
+Needs Node 22.12+ and Docker.
 
 ```sh
 npm run setup
@@ -42,7 +42,8 @@ The server reads `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`, or
 
 ## Publish the CLI
 
-Publish before you share an invite: until then the package name is unclaimed.
+Not published yet, and the name `token-arena-friends` is unclaimed. Do not print
+or share `npx` commands before it is ours.
 
 ```sh
 cd cli
@@ -51,18 +52,19 @@ npm publish
 ```
 
 `tokenarena` on npm is someone else's package, which is why this one is not
-called `token-arena`. To rename, edit `name` in `cli/package.json` and the
-`npx` lines in `cli/README.md`. Before publishing, run the command from the
-repository as `node cli/bin/token-arena.js`.
+called `token-arena`. Until then, run the command from the repository as
+`node cli/bin/token-arena.js`.
 
 ## API
 
 | Route | Auth |
 | --- | --- |
 | `POST /api/groups` | `x-create-key` header |
+| `POST /api/groups/:id/rejoin`, `/remove`, `/invite` | `x-create-key` header |
 | `POST /api/join` | invite code in the body |
 | `PUT /api/usage` | bearer token |
 | `GET /api/board/:id`, `GET /board/:id` | the random board id |
 
 Anyone with a board link can read that board, but cannot join or upload.
-There is no rate limiting, and no command to remove members or rotate codes.
+There is no rate limiting. To manage members and the invite, see
+[cli/README.md](cli/README.md).

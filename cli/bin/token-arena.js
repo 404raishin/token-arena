@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { configPath, readConfig, writeConfig } from '../src/config.js';
 import { collectRows } from '../src/usage.js';
 
-// The published name, so printed commands stay right if it changes.
-const NPX = `npx ${createRequire(import.meta.url)('../package.json').name}`;
+// Not on npm: an `npx` line would run whatever someone else publishes there.
+const SELF = `node "${fileURLToPath(import.meta.url)}"`;
 
 const HELP = `token-arena: a token usage leaderboard for friend groups
 
@@ -13,7 +13,14 @@ const HELP = `token-arena: a token usage leaderboard for friend groups
          needs the create key in TOKEN_ARENA_CREATE_KEY (or --key)
   join <code> --server <url> --name <you>
   sync [--dry-run]     upload your usage from every AI tool found here
-  board                show the leaderboard`;
+  board                show the leaderboard
+
+For the group owner, with the create key in TOKEN_ARENA_CREATE_KEY. On another
+computer add --board <board link>:
+  rejoin <name>        let someone who lost their membership join again under
+                       the same name, once, within 7 days
+  remove <name>        delete a member and their usage
+  invite               make a new invite link; the old one stops working`;
 
 const OPTIONS = {
   server: { type: 'string' },
@@ -21,10 +28,12 @@ const OPTIONS = {
   group: { type: 'string' },
   timezone: { type: 'string' },
   key: { type: 'string' },
+  board: { type: 'string' },
   'dry-run': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
 };
 
+const inviteLink = (server, code) => `${server}/join#${code}`;
 const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const boardUrl = (c) => `${c.server}/board/${c.groupId}`;
 
@@ -60,14 +69,19 @@ async function call(server, path, { method = 'GET', headers = {}, body } = {}) {
 // One membership per machine. Overwriting would lose the old token.
 async function ensureNotJoined() {
   const config = await readConfig();
-  if (config) throw new Error(`already in "${config.groupName}". To switch, delete ${configPath()}`);
+  if (config) throw new Error(`already in "${config.groupName}". To switch, move ${configPath()} somewhere safe: it is your only proof of membership`);
+}
+
+function createKey(values) {
+  const key = values.key ?? process.env.TOKEN_ARENA_CREATE_KEY;
+  if (!key) throw new Error('set TOKEN_ARENA_CREATE_KEY (or pass --key)');
+  return key;
 }
 
 async function create(values) {
   await ensureNotJoined();
   const server = serverUrl(values.server);
-  const key = values.key ?? process.env.TOKEN_ARENA_CREATE_KEY;
-  if (!key) throw new Error('set TOKEN_ARENA_CREATE_KEY (or pass --key)');
+  const key = createKey(values);
   if (!values.name) throw new Error('--name <you> is required');
   const body = JSON.stringify({
     groupName: values.group ?? 'token arena',
@@ -87,11 +101,13 @@ async function create(values) {
   await writeConfig(config);
   console.log(`Created "${data.groupName}" (days follow ${data.timezone}).
 
-Friends join with:
-  ${NPX} join ${data.code} --server ${server} --name <name>
+Send friends this invite link, for the Windows app:
+  ${inviteLink(server, data.code)}
+Without Windows, from a copy of this repository:
+  node cli/bin/token-arena.js join ${data.code} --server ${server} --name <name>
 
 Board: ${boardUrl(config)}
-Next: ${NPX} sync`);
+Next: ${SELF} sync`);
 }
 
 async function join(values, code) {
@@ -110,7 +126,7 @@ async function join(values, code) {
     token: data.token,
   };
   await writeConfig(config);
-  console.log(`Joined "${data.groupName}".\nBoard: ${boardUrl(config)}\nNext: ${NPX} sync`);
+  console.log(`Joined "${data.groupName}".\nBoard: ${boardUrl(config)}\nNext: ${SELF} sync`);
 }
 
 async function sync(values) {
@@ -121,12 +137,13 @@ async function sync(values) {
   // The dry run prints this very string, so it is what gets sent.
   const body = JSON.stringify({ rows }, null, 2);
   if (dryRun) return console.log(body);
-  const { stored } = await call(config.server, '/api/usage', {
+  const { stored, skipped } = await call(config.server, '/api/usage', {
     method: 'PUT',
     headers: { authorization: `Bearer ${config.token}` },
     body,
   });
-  console.log(`Synced ${stored} rows.\nBoard: ${boardUrl(config)}`);
+  const note = skipped ? ` Skipped ${skipped} with an impossible date or count.` : '';
+  console.log(`Synced ${stored} rows.${note}\nBoard: ${boardUrl(config)}`);
 }
 
 async function board() {
@@ -149,10 +166,49 @@ async function board() {
   console.log(`\nWeb: ${boardUrl(config)}`);
 }
 
+// The group to manage: --board <link>, or the one this computer belongs to.
+async function managed(values, action, body = {}) {
+  const key = createKey(values);
+  const config = await readConfig();
+  let server = config?.server;
+  let groupId = config?.groupId;
+  if (values.board) {
+    const link = values.board.match(/^(.+)\/board\/([0-9a-f]{32})\/?$/);
+    if (!link) throw new Error('--board needs a link like https://.../board/<id>');
+    server = serverUrl(link[1]);
+    groupId = link[2];
+  }
+  if (!server) throw new Error('not in a group here. Add --board <board link>');
+  const data = await call(server, `/api/groups/${groupId}/${action}`, {
+    method: 'POST',
+    headers: { 'x-create-key': key },
+    body: JSON.stringify(body),
+  });
+  return { data, server, own: config?.server === server && config.groupId === groupId ? config : null };
+}
+
+async function rejoin(values, name) {
+  if (!name) throw new Error('usage: rejoin <name>');
+  const { data } = await managed(values, 'rejoin', { name });
+  console.log(`"${data.name}" can join again with the invite link and that same name, once, within 7 days.`);
+}
+
+async function remove(values, name) {
+  if (!name) throw new Error('usage: remove <name>');
+  const { data } = await managed(values, 'remove', { name });
+  console.log(`Removed "${data.name}" and their usage. They can still join again until you run invite.`);
+}
+
+async function invite(values) {
+  const { data, server, own } = await managed(values, 'invite');
+  if (own) await writeConfig({ ...own, inviteCode: data.code });
+  console.log(`New invite link (the old one no longer works, members stay):\n  ${inviteLink(server, data.code)}`);
+}
+
 try {
   const { values, positionals } = parseArgs({ options: OPTIONS, allowPositionals: true });
   const [command, argument] = positionals;
-  const commands = { create, join, sync, board };
+  const commands = { create, join, sync, board, rejoin, remove, invite };
   if (values.help || !Object.hasOwn(commands, command ?? '')) {
     console.log(HELP);
     process.exitCode = values.help || !command ? 0 : 1;

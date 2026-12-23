@@ -5,14 +5,14 @@ import { boardPage, buildBoard } from './board.js';
 import { addDays, todayIn } from './dates.js';
 import { homePage, joinPage } from './pages.js';
 import { createStore, sha256 } from './store.js';
-import { Invalid, parseCreate, parseJoin, parseUpload } from './validate.js';
+import { Invalid, parseCreate, parseJoin, parseMember, parseUpload } from './validate.js';
 
 export const MAX_BODY_BYTES = 2 * 1024 * 1024;
 // History is kept for the all-time total, back to this date.
 const OLDEST_DATE = '2020-01-01';
-// Days older than this are only added, never replaced: by then the tools have
-// started deleting logs, and a re-read would shrink the day.
-const REPLACE_DAYS = 30;
+// Today and yesterday are replaced. Older days can only grow: deleted logs or a
+// new computer would otherwise shrink them.
+const REPLACE_DAYS = 2;
 
 const CSP = "default-src 'none'; style-src 'unsafe-inline'";
 
@@ -51,15 +51,40 @@ export function createRoutes({ redis, createKey }) {
     return c.html(joinPage());
   });
 
-  app.post('/api/groups', async (c) => {
-    // No CREATE_KEY configured means nobody can create.
+  // The create key makes groups and manages their members. Without a configured
+  // CREATE_KEY nobody can.
+  app.use('/api/groups/*', async (c, next) => {
     const given = c.req.header('x-create-key') ?? '';
     if (!createKey || !timingSafeEqual(Buffer.from(sha256(given)), Buffer.from(sha256(createKey)))) {
       return c.json({ error: 'wrong or missing create key' }, 403);
     }
+    await next();
+  });
+
+  app.post('/api/groups', async (c) => {
     const input = parseCreate(await json(c));
     const { gid, code, token } = await store.createGroup(input);
     return c.json({ groupId: gid, code, token, groupName: input.groupName, timezone: input.timezone }, 201);
+  });
+
+  const isGroup = async (gid) => /^[0-9a-f]{32}$/.test(gid) && !!(await store.group(gid));
+
+  // remove: delete a member and their usage. rejoin: let the holder of the
+  // invite take over that name, with its history, once.
+  for (const action of ['remove', 'rejoin']) {
+    app.post(`/api/groups/:gid/${action}`, async (c) => {
+      const gid = c.req.param('gid');
+      if (!(await isGroup(gid))) return c.json({ error: 'no such group' }, 404);
+      const name = await store[action](gid, parseMember(await json(c)));
+      return name ? c.json({ name }) : c.json({ error: 'no member with that name' }, 404);
+    });
+  }
+
+  // A new invite code. The old one stops working, members stay.
+  app.post('/api/groups/:gid/invite', async (c) => {
+    const gid = c.req.param('gid');
+    if (!(await isGroup(gid))) return c.json({ error: 'no such group' }, 404);
+    return c.json({ code: await store.newInvite(gid) }, 201);
   });
 
   app.post('/api/join', async (c) => {
@@ -74,9 +99,9 @@ export function createRoutes({ redis, createKey }) {
     if (!who) return c.json({ error: 'not authorized' }, 401);
     const { timezone } = await store.group(who.gid);
     const today = todayIn(timezone);
-    const rows = parseUpload(await json(c), { oldest: OLDEST_DATE, newest: addDays(today, 1) });
+    const { rows, skipped } = parseUpload(await json(c), { oldest: OLDEST_DATE, newest: addDays(today, 1) });
     await store.saveUsage(who, rows, addDays(today, 1 - REPLACE_DAYS));
-    return c.json({ stored: rows.length });
+    return c.json({ stored: rows.length, skipped });
   });
 
   const load = async (gid) => {

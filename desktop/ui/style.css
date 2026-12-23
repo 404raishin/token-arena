@@ -88,7 +88,7 @@ li { display: grid; grid-template-columns: 20px 1fr auto; gap: 2px 8px; align-it
 li:first-child .bar i { background: var(--violet); }
 li.me .bar i { background: var(--orange); }
 
-#join h1 { font: 700 22px "Segoe UI", sans-serif; margin-top: 12px; }
+#join h1, #broken h1 { font: 700 22px "Segoe UI", sans-serif; margin-top: 12px; }
 form { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
 form label { display: flex; flex-direction: column; gap: 5px; color: var(--muted); font-size: 11px; letter-spacing: 0.06em; }
 input[type="text"] { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 12px; user-select: text; }

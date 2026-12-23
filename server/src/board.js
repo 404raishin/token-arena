@@ -1,6 +1,7 @@
 import { html } from 'hono/html';
 import { addDays, todayIn } from './dates.js';
 import { DOWNLOAD_URL, logo, page } from './pages.js';
+import { rowTokens } from './validate.js';
 
 export const RANGES = [
   { key: 'today', tab: 'TODAY', label: 'Today', days: 1 },
@@ -22,7 +23,7 @@ export function buildBoard(group, members, now = new Date()) {
       if (date < since || date > today) continue;
       const tool = (sum.tools[field.slice(11)] ??= { tokens: 0, costUSD: 0 });
       for (const r of rows) {
-        const tokens = r.inputTokens + r.outputTokens + r.cacheCreationTokens + r.cacheReadTokens;
+        const tokens = rowTokens(r);
         for (const into of [sum, tool]) {
           into.tokens += tokens;
           into.costUSD += r.costUSD;

@@ -15,6 +15,7 @@ pub fn join(link: &str, name: &str) -> Result<config::Config, String> {
     if name.is_empty() {
         return Err("enter your name".to_string());
     }
+    config::check_writable()?;
     let data = api::join(&server, &code, name)?;
     let text = |key: &str| {
         data[key]

@@ -38,6 +38,16 @@ pub fn read() -> Result<Option<Config>, String> {
     }
 }
 
+/// Joining spends the name on the server, so check first that it can be saved.
+pub fn check_writable() -> Result<(), String> {
+    let path = path()?;
+    let fail = |e: std::io::Error| format!("cannot save {}: {e}", path.display());
+    fs::create_dir_all(path.parent().expect("config path has a parent")).map_err(fail)?;
+    let probe = path.with_extension("json.tmp");
+    fs::write(&probe, "").map_err(fail)?;
+    fs::remove_file(&probe).map_err(fail)
+}
+
 /// Writes a temporary file and renames it over the old one, so a crash cannot
 /// leave a half-written token behind.
 pub fn write(config: &Config) -> Result<(), String> {

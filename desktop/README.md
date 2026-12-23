@@ -10,6 +10,12 @@ shows the group board. It shares `~/.token-arena/config.json` with the CLI.
    Windows may warn: choose **More info**, then **Run anyway**.
 2. Paste the invite link you were sent, type your name, press **Join**.
 
+If you lose your computer or the config, ask the group owner to let you rejoin,
+then join again with the same link and name.
+
+When upgrading from 0.2.1 or older, choose **Do not uninstall**, or switch "Start
+with Windows" on again afterwards. Newer versions restore it themselves.
+
 Closing the window keeps the app in the tray. Right-click the tray icon to quit.
 Uploaded: date, tool, model, token counts, estimated cost. Nothing else.
 
@@ -33,9 +39,9 @@ publish.
 ## Test
 
 ```sh
-cd desktop && npm run prepare-ccusage && cd src-tauri
+npm run setup
+cd desktop && npm install && npm run prepare-ccusage && cd src-tauri
 cargo test
-cargo build --example driver
 cd ../..
 npm run redis:up
 npm run test:desktop

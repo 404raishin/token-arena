@@ -4,6 +4,7 @@ pub mod backend;
 
 use serde::Serialize;
 use std::{
+    fs,
     path::PathBuf,
     sync::{Mutex, TryLockError},
     thread,
@@ -12,7 +13,7 @@ use std::{
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, State, WindowEvent,
+    AppHandle, Emitter, Manager, WindowEvent,
 };
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_clipboard_manager::ClipboardExt as _;
@@ -130,6 +131,36 @@ fn show(app: &AppHandle) {
     }
 }
 
+/// Records the wish to start with Windows. An upgrade that uninstalls the old
+/// version first deletes the startup entry, so the entry alone is not enough.
+fn remember_autostart(app: &AppHandle, wanted: bool) {
+    let Ok(dir) = app.path().app_config_dir() else { return };
+    let marker = dir.join("autostart");
+    if wanted {
+        let _ = fs::create_dir_all(&dir).and_then(|()| fs::write(&marker, ""));
+    } else {
+        let _ = fs::remove_file(&marker);
+    }
+}
+
+/// Puts a startup entry back that an upgrade deleted. An entry that is still
+/// there wins, so switching it off in Task Manager is respected.
+#[cfg(windows)]
+fn restore_autostart(app: &AppHandle) {
+    // A development build would register itself.
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let entry = windows_registry::CURRENT_USER
+        .open(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run")
+        .and_then(|key| key.get_string(&app.package_info().name));
+    if entry.is_ok() {
+        remember_autostart(app, app.autolaunch().is_enabled().unwrap_or(true));
+    } else if app.path().app_config_dir().is_ok_and(|dir| dir.join("autostart").exists()) {
+        let _ = app.autolaunch().enable();
+    }
+}
+
 // `async` keeps these off the window's thread: a scan takes a few seconds.
 #[tauri::command(async)]
 fn state(app: AppHandle) -> Result<View, String> {
@@ -140,8 +171,8 @@ fn state(app: AppHandle) -> Result<View, String> {
 fn join(app: AppHandle, link: String, name: String, autostart: bool) -> Result<View, String> {
     backend::join(&link, &name)?;
     // Joining worked, so a refused startup entry is not an error.
-    if autostart {
-        let _ = app.autolaunch().enable();
+    if autostart && app.autolaunch().enable().is_ok() {
+        remember_autostart(&app, true);
     }
     sync_in_background(&app);
     view(&app)
@@ -183,11 +214,12 @@ fn open_board(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
-fn set_autostart(app: AppHandle, state: State<App>, enabled: bool) -> Result<(), String> {
-    let _ = state;
+fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
     let launcher = app.autolaunch();
     let result = if enabled { launcher.enable() } else { launcher.disable() };
-    result.map_err(|e| e.to_string())
+    result.map_err(|e| e.to_string())?;
+    remember_autostart(&app, enabled);
+    Ok(())
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -243,6 +275,8 @@ pub fn run() {
         ])
         .setup(|app| {
             build_tray(app.handle())?;
+            #[cfg(windows)]
+            restore_autostart(app.handle());
             if !std::env::args().any(|a| a == "--hidden") {
                 show(app.handle());
             }

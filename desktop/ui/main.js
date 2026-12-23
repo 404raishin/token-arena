@@ -147,7 +147,17 @@ function render() {
 }
 
 async function refresh() {
-  view = await invoke('state');
+  try {
+    view = await invoke('state');
+  } catch (error) {
+    // An unreadable config file. Without this the window stays blank.
+    view = null;
+    for (const id of ['join', 'board', 'settings', 'tabs', 'footer']) $(id).hidden = true;
+    $('broken-error').textContent = String(error);
+    $('broken').hidden = false;
+    return;
+  }
+  $('broken').hidden = true;
   render();
 }
 
@@ -236,12 +246,14 @@ $('autostart').addEventListener('change', (event) =>
   }),
 );
 
+$('retry').addEventListener('click', () => refresh().then(loadBoard));
+
 $('minimize').addEventListener('click', () => appWindow.minimize());
 $('close').addEventListener('click', () => appWindow.hide());
 
 listen('sync', async () => {
   await refresh();
-  if (!view.syncing) await loadBoard();
+  if (view && !view.syncing) await loadBoard();
 });
 listen('shown', loadBoard);
 setInterval(render, 30_000);

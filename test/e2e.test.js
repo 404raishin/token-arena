@@ -140,13 +140,17 @@ async function ccusageTotals(home, days) {
 const config = (home) => JSON.parse(readFileSync(join(home, '.token-arena', 'config.json'), 'utf8'));
 const getBoard = async () => (await fetch(`${SERVER}/api/board/${config(alice).groupId}`)).json();
 
-// fetch can lose the reply when the server answers before the upload ends.
-const statusOfBig = (body) =>
+// Announces a body without sending it: the server refuses on the size alone,
+// and a refused upload would reset the connection at random.
+const statusOfBig = (bytes) =>
   new Promise((resolve, reject) => {
-    const req = request(`${SERVER}/api/usage`, { method: 'PUT', headers: { 'content-length': body.length }, agent: false });
-    req.on('response', (res) => resolve(res.resume().statusCode));
+    const req = request(`${SERVER}/api/usage`, { method: 'PUT', headers: { 'content-length': bytes }, agent: false });
+    req.on('response', (res) => {
+      resolve(res.statusCode);
+      req.on('error', () => {}).destroy();
+    });
     req.on('error', reject);
-    req.end(body);
+    req.flushHeaders();
   });
 
 async function assertBoardMatchesCcusage() {
@@ -308,7 +312,7 @@ test('server rejects bad requests', async () => {
   assert.equal(await send('PUT', '/api/usage', '{"rows":[]}'), 401);
   assert.equal(await send('PUT', '/api/usage', '{"rows":[]}', { authorization: `Bearer ${'0'.repeat(64)}` }), 401);
   assert.equal(await send('PUT', '/api/usage', 'not json', auth), 400);
-  assert.equal(await statusOfBig('x'.repeat(2 * 1024 * 1024 + 1024)), 413);
+  assert.equal(await statusOfBig(2 * 1024 * 1024 + 1024), 413);
   assert.equal(await upload([{ ...row, project: 'x' }]), 400);
   assert.equal(await upload([{ ...row, tool: 'Bad:Tool' }]), 400);
   assert.equal(await upload([{ ...row, inputTokens: -1 }]), 400);
@@ -328,4 +332,129 @@ test('server rejects bad requests', async () => {
   assert.equal(await send('GET', `/board/${code}`), 404);
 
   assert.deepEqual((await getBoard()).members, before.members);
+});
+
+// The rest uses its own groups through the API.
+const api = async (method, path, body, headers = {}) => {
+  const res = await fetch(SERVER + path, {
+    method,
+    headers: { 'content-type': 'application/json', ...headers },
+    body: body && JSON.stringify(body),
+  });
+  return { status: res.status, ...(await res.json()) };
+};
+const asOwner = { 'x-create-key': CREATE_KEY };
+const newGroup = () => api('POST', '/api/groups', { groupName: 'Own', memberName: 'owner', timezone: ZONE }, asOwner);
+const put = (token, rows) => api('PUT', '/api/usage', { rows }, { authorization: `Bearer ${token}` });
+const usage = (daysAgo, inputTokens, extra = {}) => ({
+  date: dayInZone(Date.now() - daysAgo * 86_400_000),
+  tool: 'claude',
+  model: 'm',
+  inputTokens,
+  outputTokens: 0,
+  cacheCreationTokens: 0,
+  cacheReadTokens: 0,
+  costUSD: 1,
+  ...extra,
+});
+const memberOf = async (groupId, name) =>
+  (await api('GET', `/api/board/${groupId}`)).members.find((m) => m.name === name);
+
+test('one odd row does not block the others', async () => {
+  const { groupId, token } = await newGroup();
+  const rows = [
+    usage(0, 100),
+    usage(0, 7, { date: '1970-01-22' }),
+    usage(0, 7, { date: '2999-01-01' }),
+    usage(1, 20, { model: 'x'.repeat(300) }),
+    usage(2, 3, { model: 'line\nbreak' }),
+  ];
+  const { status, stored, skipped } = await put(token, rows);
+  assert.deepEqual({ status, stored, skipped }, { status: 200, stored: 3, skipped: 2 });
+  assert.equal((await memberOf(groupId, 'owner')).total.tokens, 123);
+  assert.equal((await put(token, [usage(0, 1), { ...usage(1, 1), prompt: 'x' }])).status, 400);
+});
+
+test('a sync without prices keeps the known cost', async () => {
+  const { groupId, token } = await newGroup();
+  await put(token, [usage(0, 100, { costUSD: 40 }), usage(40, 100, { costUSD: 0 })]);
+  await put(token, [usage(0, 150, { costUSD: 0 }), usage(40, 100, { costUSD: 9 })]);
+  const { today, total } = await memberOf(groupId, 'owner');
+  assert.deepEqual([today.tokens, today.costUSD], [150, 40]);
+  assert.equal(total.costUSD, 49, 'a later price fills in an old day');
+  await put(token, [usage(0, 150, { costUSD: 60 })]);
+  assert.equal((await memberOf(groupId, 'owner')).today.costUSD, 60);
+});
+
+test('an old day can grow but not shrink', async () => {
+  const { groupId, token } = await newGroup();
+  for (const daysAgo of [40, 3]) {
+    const before = (await memberOf(groupId, 'owner')).total.tokens;
+    for (const [sent, kept] of [[1000, 1000], [5000, 5000], [10, 5000]]) {
+      await put(token, [usage(daysAgo, sent)]);
+      assert.equal((await memberOf(groupId, 'owner')).total.tokens, before + kept);
+    }
+  }
+  const before = (await memberOf(groupId, 'owner')).total.tokens;
+  await put(token, [usage(0, 900)]);
+  await put(token, [usage(0, 100)]);
+  assert.equal((await memberOf(groupId, 'owner')).total.tokens, before + 100, 'today is replaced');
+});
+
+test('a zone that ccusage cannot read is refused', async () => {
+  const body = { groupName: 'Own', memberName: 'owner', timezone: '+08:00' };
+  assert.equal((await api('POST', '/api/groups', body, asOwner)).status, 400);
+});
+
+test('the owner can let a member rejoin, remove them and change the invite', async () => {
+  const { groupId, code } = await newGroup();
+  const join = (name, using = code) => api('POST', '/api/join', { code: using, name });
+  const manage = (action, body = {}, headers = asOwner) => api('POST', `/api/groups/${groupId}/${action}`, body, headers);
+  const first = await join('Bob');
+  await put(first.token, [usage(40, 500)]);
+
+  for (const action of ['rejoin', 'remove', 'invite']) {
+    assert.equal((await manage(action, { name: 'Bob' }, {})).status, 403);
+    assert.equal((await manage(action, { name: 'Bob' }, { authorization: `Bearer ${first.token}` })).status, 403);
+  }
+  assert.equal((await manage('rejoin', { name: 'nobody' })).status, 404);
+
+  // Rejoining keeps the history, works once and ends the lost token.
+  assert.equal((await join('Bob')).status, 409);
+  assert.equal((await manage('rejoin', { name: 'bob' })).name, 'Bob');
+  const again = await join('Bob');
+  assert.equal(again.status, 201);
+  assert.equal((await join('Bob')).status, 409);
+  assert.equal((await put(first.token, [])).status, 401);
+  assert.equal((await put(again.token, [usage(0, 1)])).status, 200);
+  assert.equal((await memberOf(groupId, 'Bob')).total.tokens, 501);
+
+  const fresh = await manage('invite');
+  assert.equal((await join('Carol')).status, 404, 'the old invite is dead');
+  assert.equal((await join('Carol', fresh.code)).status, 201);
+  assert.equal((await put(again.token, [])).status, 200, 'members stay');
+
+  assert.equal((await manage('remove', { name: 'Bob' })).status, 200);
+  assert.equal(await memberOf(groupId, 'Bob'), undefined);
+  assert.equal((await put(again.token, [])).status, 401);
+  assert.equal((await join('Bob', fresh.code)).status, 201);
+  assert.equal((await memberOf(groupId, 'Bob')).total.tokens, 0);
+});
+
+test('the owner commands work from the CLI, also from another computer', async () => {
+  const key = { TOKEN_ARENA_CREATE_KEY: CREATE_KEY };
+  const { groupId, inviteCode } = config(alice);
+  assert.match((await cli(alice, ['invite'])).stderr, /TOKEN_ARENA_CREATE_KEY/);
+  assert.match(await ok(alice, ['invite'], key), /\/join#[0-9a-f]{32}/);
+  assert.notEqual(config(alice).inviteCode, inviteCode);
+  await ok(alice, ['sync']);
+
+  const other = makeHome();
+  const board = ['--board', `${SERVER}/board/${groupId}`];
+  assert.match((await cli(other, ['rejoin', '123'], key)).stderr, /--board/);
+  assert.match(await ok(other, ['rejoin', '123', ...board], key), /"123" can join again/);
+  await ok(other, ['join', config(alice).inviteCode, '--server', SERVER, '--name', '123']);
+  assert.match((await cli(bob, ['sync'])).stderr, /401/);
+  assert.match(await ok(alice, ['remove', '123'], key), /Removed "123"/);
+  rmSync(other, { recursive: true, force: true });
 });

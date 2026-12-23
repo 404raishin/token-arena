@@ -1,6 +1,7 @@
 //! The server calls. The token stays on this side of the web view.
 use serde_json::{json, Value};
 use std::time::Duration;
+use ureq::tls::{RootCerts, TlsConfig};
 use url::{Host, Url};
 
 /// https, or http on this machine only. Returns the URL without a trailing slash.
@@ -36,6 +37,9 @@ fn agent() -> ureq::Agent {
         .max_redirects(0)
         .max_redirects_will_error(true)
         .http_status_as_error(false)
+        // Trust what Windows trusts: antivirus and office networks add their own
+        // roots. The system proxy comes from the `win-system-proxy` feature.
+        .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
         .build()
         .into()
 }
