@@ -1,0 +1,130 @@
+// The window's rules without a window, so Node can test them (test/ui.test.js).
+
+// Ways to rank. `fresh` is input plus output, without cache reads and writes.
+export const METRICS = ['tokens', 'fresh', 'costUSD'];
+export const HISTORY_DAYS = 30;
+const YESTERDAY = HISTORY_DAYS - 2;
+
+const total = (numbers) => numbers.reduce((sum, n) => sum + n, 0);
+
+// The switched-off tools as saved in localStorage, whatever is in there.
+export function savedTools(text) {
+  try {
+    const value = JSON.parse(text);
+    return new Set(Array.isArray(value) ? value.filter((id) => typeof id === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+// Servers before 0.3.0 do not send `fresh`.
+export const hasFresh = (board) => !!board?.members.some((m) => Number.isFinite(m.total?.fresh));
+
+// The saved way to rank, if this board can be ranked that way.
+export function usableMetric(saved, board) {
+  if (!METRICS.includes(saved)) return 'tokens';
+  return saved === 'fresh' && board && !hasFresh(board) ? 'tokens' : saved;
+}
+
+// One member's figures for a period, counting only the switched-on tools.
+export function counted(member, period, hidden) {
+  const sum = { tokens: 0, fresh: 0, costUSD: 0 };
+  for (const [id, figures] of Object.entries(member[period]?.tools ?? {})) {
+    if (hidden.has(id)) continue;
+    for (const key of METRICS) sum[key] += Number(figures[key]) || 0;
+  }
+  return sum;
+}
+
+// The server tidies names up when joining, this computer keeps what was typed.
+export const sameName = (typed, stored) =>
+  typed.normalize('NFKC').replace(/ +/g, ' ').trim() === stored;
+
+// Highest first, equal figures by name: the same order as on the web board.
+export const ranked = (members, figure) =>
+  [...members].sort((a, b) => figure(b) - figure(a) || (a.name < b.name ? -1 : 1));
+
+// The last 30 days of one member, oldest first. Null from an older server.
+export function series(member, by, hidden) {
+  if (!member.history) return null;
+  const days = Array(HISTORY_DAYS).fill(0);
+  for (const [id, figures] of Object.entries(member.history)) {
+    if (hidden.has(id)) continue;
+    days.forEach((_, i) => (days[i] += Number(figures[by]?.[i]) || 0));
+  }
+  return days;
+}
+
+export function groupSeries(members, by, hidden) {
+  const all = members.map((m) => series(m, by, hidden)).filter(Boolean);
+  if (!all.length) return null;
+  return all[0].map((_, i) => total(all.map((days) => days[i])));
+}
+
+export const yesterday = (days) => days[YESTERDAY];
+
+// The last 7 days against the 7 before, in whole percent. Null without a base.
+export function weekChange(days) {
+  const now = total(days.slice(-7));
+  const before = total(days.slice(-14, -7));
+  return before > 0 ? Math.round((now / before - 1) * 100) : null;
+}
+
+// Who had the most on the day before the board's today, or null.
+export function winner(members, by, hidden) {
+  const figure = (m) => series(m, by, hidden)?.[YESTERDAY] ?? 0;
+  const [first] = ranked(members, figure);
+  return first && figure(first) > 0 ? first.name : null;
+}
+
+// Whether version `a` is newer than `b`. Anything but plain numbers is not.
+export function newer(a, b) {
+  const [x, y] = [a, b].map((v) => /^\d+\.\d+\.\d+$/.exec(v ?? '')?.[0].split('.').map(Number));
+  if (!x || !y) return false;
+  const i = x.findIndex((n, k) => n !== y[k]);
+  return i >= 0 && x[i] > y[i];
+}
+
+// Whether the group's day has moved on since the board was made.
+export function isStale(board, now = new Date()) {
+  if (!board?.today) return false;
+  try {
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: board.timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(now);
+    return board.today < today;
+  } catch {
+    return false; // An unknown time zone.
+  }
+}
+
+// `date` (YYYY-MM-DD) moved by `offset` days, as "Jun 3".
+export function dayName(date, offset = 0) {
+  const day = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(day.getTime())) return '';
+  day.setUTCDate(day.getUTCDate() + offset);
+  return day.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
+}
+
+// {kind: 'join' | 'device', host} or {problem}. Rust checks the link again.
+export function parseLink(text) {
+  const problem = 'Paste the whole link, like https://.../join#code';
+  const [address, code, ...rest] = text.trim().split('#');
+  if (rest.length || !/^[0-9a-f]{32}$/.test(code ?? '')) return { problem };
+  let url;
+  try {
+    url = new URL(address);
+  } catch {
+    return { problem };
+  }
+  if (url.username || url.password) return { problem: 'Do not use this link: it has a user name in it.' };
+  const local = /^(localhost|127(\.\d+){3}|\[::1\])$/.test(url.hostname);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) {
+    return { problem: 'The link must start with https' };
+  }
+  const kind = /\/(join|device)\/*$/.exec(url.pathname)?.[1];
+  return kind ? { kind, host: url.host } : { problem };
+}

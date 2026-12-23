@@ -1,20 +1,43 @@
 // Everything from the server or a friend is written with textContent.
+import {
+  counted, dayName, groupSeries, hasFresh, isStale, newer, parseLink, ranked, sameName, savedTools,
+  series, usableMetric, weekChange, winner, yesterday,
+} from './logic.js';
+
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const appWindow = window.__TAURI__.window.getCurrentWindow();
 
 const $ = (id) => document.getElementById(id);
 const tabs = [...document.querySelectorAll('[data-period]')];
+const metrics = [...document.querySelectorAll('[data-by]')];
 
 let view = null;
 let board = null;
+let loadedAt = 0; // When `board` arrived.
+let boardError = '';
+let missed = false; // The board was due while nobody could see it.
 let period = 'today';
 let settingsOpen = false;
+let boardScroll = 0; // A hidden list forgets its scroll position.
 // Tools switched off on this screen. New tools start switched on.
-let hidden = new Set(JSON.parse(localStorage.getItem('hiddenTools') ?? '[]'));
+const hidden = savedTools(localStorage.getItem('hiddenTools'));
+let savedMetric = localStorage.getItem('rankBy');
 
-const count = (n) => Math.round(n).toLocaleString('en-US');
+const wholeNumber = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+const compactNumber = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const count = (n) => wholeNumber.format(n);
+const full = (by, n) => (by === 'costUSD' ? usd.format(n) : count(n));
+const short = (by, n) => {
+  if (by !== 'costUSD') return compactNumber.format(n);
+  return n < 1000 ? usd.format(n) : `$${compactNumber.format(n)}`;
+};
+// What stands under a figure: the cost, or the tokens when cost is on top.
+const second = (by, sum, number = count) => (by === 'costUSD' ? `${number(sum.tokens)} tokens` : usd.format(sum.costUSD));
+
+// An error text can come from a server we do not run.
+const plain = (error) => String(error).replace(/\p{Cc}+/gu, ' ').trim();
 
 function ago(ms) {
   const minutes = Math.floor((Date.now() - ms) / 60000);
@@ -31,81 +54,227 @@ function el(tag, className, text) {
   return node;
 }
 
-// One member's figures for the chosen period, counting only the switched-on tools.
-function counted(member) {
-  const sum = { tokens: 0, costUSD: 0 };
-  for (const [id, t] of Object.entries(member[period]?.tools ?? {})) {
-    if (hidden.has(id)) continue;
-    sum.tokens += t.tokens;
-    sum.costUSD += t.costUSD;
+// Screens are redrawn every 30 seconds. Unchanged text is left alone, so a
+// selection in it survives and an alert is not read out again.
+function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+// Makes the children of `parent` match `items`, keeping the nodes that are
+// already there: a rebuilt list would lose the focus and the scroll position.
+function reconcile(parent, items, key, create, update) {
+  const old = new Map([...parent.children].map((node) => [node.dataset.key, node]));
+  const focused = parent.contains(document.activeElement) ? document.activeElement : null;
+  const keys = new Set(items.map(key));
+  for (const [k, node] of old) if (!keys.has(k)) node.remove();
+  items.forEach((item, i) => {
+    let node = old.get(key(item));
+    if (!node) {
+      node = create(item);
+      node.dataset.key = key(item);
+    }
+    if (parent.children[i] !== node) parent.insertBefore(node, parent.children[i] ?? null);
+    update(node, item, i);
+  });
+  // Moving a node takes the focus away from it.
+  if (focused?.isConnected && focused !== document.activeElement) focused.focus({ preventScroll: true });
+}
+
+// Thin bars, one per day, as a single path in a box of 30 by 100.
+function barChart(className) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', className);
+  svg.setAttribute('viewBox', '0 0 30 100');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('role', 'img');
+  svg.append(document.createElementNS('http://www.w3.org/2000/svg', 'path'));
+  return svg;
+}
+
+function drawBars(svg, days, label) {
+  const top = Math.max(...days);
+  const path = days
+    // A day with little usage still shows, a day without any does not.
+    .map((n, i) => (n > 0 ? `M${i + 0.15} 100v${-Math.max(4, (n / top) * 100).toFixed(1)}h.7V100z` : ''))
+    .join('');
+  svg.firstChild.setAttribute('d', path);
+  svg.setAttribute('aria-label', label);
+}
+
+// "Jun 3", counted back from the board's own today.
+const historyDay = (index) => dayName(board.today, index - 29);
+
+function peakText(by, days) {
+  const top = Math.max(...days);
+  return top > 0 ? `peak ${short(by, top)} on ${historyDay(days.indexOf(top))}` : 'no usage';
+}
+
+const groupChart = barChart('days');
+$('chart').prepend(groupChart);
+let chartDays = null;
+
+// The day under the pointer, or the peak.
+function noteChart(event) {
+  if (!chartDays) return;
+  const by = usableMetric(savedMetric, board);
+  const box = groupChart.getBoundingClientRect();
+  const i = event ? Math.min(29, Math.max(0, Math.floor(((event.clientX - box.left) / box.width) * 30))) : -1;
+  setText($('chart-note'), event ? `${historyDay(i)}: ${full(by, chartDays[i])}` : peakText(by, chartDays));
+}
+
+function renderChart(by) {
+  chartDays = period === 'month' && board ? groupSeries(board.members, by, hidden) : null;
+  $('chart').hidden = !chartDays;
+  if (!chartDays) return;
+  const average = chartDays.reduce((sum, n) => sum + n, 0) / 30;
+  drawBars(
+    groupChart,
+    chartDays,
+    `Group usage per day, ${historyDay(0)} to ${historyDay(29)}: ${peakText(by, chartDays)}, ` +
+      `average ${short(by, average)} a day, latest ${short(by, chartDays[29])}`,
+  );
+  setText($('chart-from'), historyDay(0));
+  setText($('chart-to'), historyDay(29));
+  if (!groupChart.matches(':hover')) noteChart();
+}
+
+// One line about the time before: yesterday for TODAY, the week before for 7D.
+function factText(by, stale) {
+  const days = board && groupSeries(board.members, by, hidden);
+  if (!days) return '';
+  if (period === 'today') {
+    const name = winner(board.members, by, hidden);
+    const day = stale ? `${historyDay(28)}:` : 'yesterday';
+    return `${day} ${full(by, yesterday(days))}${name ? ` · won by ${name}${sameName(view.name, name) ? ' (you)' : ''}` : ''}`;
   }
-  return sum;
+  const change = period === 'week' ? weekChange(days) : null;
+  if (change === null) return '';
+  if (change === 0) return 'the same as the 7 days before';
+  return `${count(Math.abs(change))}% ${change > 0 ? 'more' : 'less'} than the 7 days before`;
 }
 
 // The switches list every tool the group has ever used, so none vanishes when
 // the chosen period has nothing for it.
-function renderTools() {
+function renderTools(by) {
+  const members = board?.members ?? [];
   const all = new Map();
-  for (const member of board?.members ?? []) {
+  for (const member of members) {
     for (const [id, t] of Object.entries(member.total?.tools ?? {})) {
       if (t.tokens > 0) all.set(id, 0);
     }
   }
-  for (const member of board?.members ?? []) {
+  for (const member of members) {
     for (const [id, t] of Object.entries(member[period]?.tools ?? {})) {
-      if (all.has(id)) all.set(id, all.get(id) + t.tokens);
+      if (all.has(id)) all.set(id, all.get(id) + (Number(t[by]) || 0));
     }
   }
-  const short = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
-  const focused = document.activeElement?.dataset?.tool;
-  $('tools').replaceChildren(
-    ...[...all]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .map(([id, tokens]) => {
-        const chip = el('button', 'chip', board.labels?.[id] ?? id);
-        chip.type = 'button';
-        chip.dataset.tool = id;
-        chip.setAttribute('aria-pressed', String(!hidden.has(id)));
-        chip.append(el('span', '', short.format(tokens)));
-        chip.addEventListener('click', () => {
-          if (!hidden.delete(id)) hidden.add(id);
-          localStorage.setItem('hiddenTools', JSON.stringify([...hidden]));
-          render();
-        });
-        return chip;
-      }),
+  reconcile(
+    $('tools'),
+    [...all].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)),
+    ([id]) => id,
+    ([id]) => {
+      const chip = el('button', 'chip');
+      chip.type = 'button';
+      chip.append(el('span', 'tool'), el('span', 'amount'));
+      chip.addEventListener('click', () => {
+        if (!hidden.delete(id)) hidden.add(id);
+        localStorage.setItem('hiddenTools', JSON.stringify([...hidden]));
+        render();
+      });
+      return chip;
+    },
+    (chip, [id, amount]) => {
+      setText(chip.children[0], board.labels?.[id] ?? id);
+      setText(chip.children[1], short(by, amount));
+      chip.setAttribute('aria-pressed', String(!hidden.has(id)));
+    },
   );
-  if (focused) $('tools').querySelector(`[data-tool="${CSS.escape(focused)}"]`)?.focus();
+}
+
+function createRow() {
+  const row = el('li');
+  const who = el('div', 'who');
+  const line = el('div', 'line');
+  line.append(el('span', 'name'), el('span', 'you', '(you)'));
+  const small = el('small');
+  small.append(el('span', 'synced'), el('span', 'streak'));
+  who.append(line, small);
+  const figures = el('div', 'figures');
+  figures.append(el('span', 'main'), el('small', 'second'));
+  const bars = el('div', 'bars');
+  const bar = el('div', 'bar');
+  bar.append(el('i'));
+  bars.append(bar, barChart('spark'));
+  row.append(el('span', 'rank'), who, figures, bars);
+  return row;
+}
+
+function updateRow(row, member, rank, by, top) {
+  const part = (name) => row.querySelector(`.${name}`);
+  const me = sameName(view.name, member.name);
+  row.classList.toggle('me', me);
+  setText(part('rank'), String(rank));
+  setText(part('name'), member.name);
+  part('name').title = member.name;
+  part('you').hidden = !me;
+  const synced = Date.parse(member.syncedAt);
+  setText(part('synced'), synced ? `synced ${ago(synced)}` : 'not synced yet');
+  part('streak').hidden = !(member.streak >= 2);
+  setText(part('streak'), member.streak >= 2 ? `${member.streak}-day streak` : '');
+  setText(part('main'), full(by, member.shown[by]));
+  setText(part('second'), second(by, member.shown, (n) => compactNumber.format(n)));
+  part('bar').firstChild.style.setProperty('--share', `${top ? (member.shown[by] / top) * 100 : 0}%`);
+  // The small chart covers 30 days, so it belongs to that period.
+  const days = period === 'month' ? series(member, by, hidden) : null;
+  part('spark').toggleAttribute('hidden', !days);
+  if (days) drawBars(part('spark'), days, `Last 30 days: ${peakText(by, days)}`);
 }
 
 function renderBoard() {
-  renderTools();
+  const main = $('board');
+  const scroll = main.scrollTop;
+  const by = usableMetric(savedMetric, board);
+  const stale = isStale(board);
+
   for (const tab of tabs) tab.setAttribute('aria-pressed', String(tab.dataset.period === period));
-  $('group').textContent = `${view.groupName.toUpperCase()} · TOKENS`;
-  const members = (board?.members ?? [])
-    .map((m) => ({ ...m, shown: counted(m) }))
-    .sort((a, b) => b.shown.tokens - a.shown.tokens || a.name.localeCompare(b.name));
-  const sum = (key) => members.reduce((total, m) => total + m.shown[key], 0);
-  $('total').textContent = count(sum('tokens'));
-  $('cost').textContent = usd.format(sum('costUSD'));
-  const top = members[0]?.shown.tokens || 0;
-  $('members').replaceChildren(
-    ...members.map((member, i) => {
-      const row = el('li', member.name === view.name ? 'me' : '');
-      const who = el('div', 'who', member.name);
-      const synced = Date.parse(member.syncedAt);
-      who.append(el('small', '', synced ? `synced ${ago(synced)}` : 'not synced yet'));
-      const figures = el('div', 'figures', count(member.shown.tokens));
-      figures.append(el('small', '', usd.format(member.shown.costUSD)));
-      const bar = el('div', 'bar');
-      const fill = el('i');
-      fill.style.setProperty('--share', `${top ? (member.shown.tokens / top) * 100 : 0}%`);
-      bar.append(fill);
-      row.append(el('span', 'rank', String(i + 1)), who, figures, bar);
-      return row;
-    }),
+  // After midnight in the group's zone an old board must not pose as today.
+  setText(tabs[0], stale ? dayName(board.today).toUpperCase() : 'TODAY');
+  for (const button of metrics) {
+    button.setAttribute('aria-pressed', String(button.dataset.by === by));
+    button.disabled = button.dataset.by === 'fresh' && !!board?.members.length && !hasFresh(board);
+  }
+
+  $('board-problem').hidden = !boardError;
+  setText($('board-error'), boardError && `Cannot load the board: ${boardError}`);
+  $('board-age').hidden = !board;
+  setText($('board-age'), board ? `Showing the board from ${ago(loadedAt)}.` : '');
+  $('stale').hidden = !stale;
+  setText($('stale'), stale ? `This board is from ${dayName(board.today)}. Sync to see today.` : '');
+
+  renderTools(by);
+  const members = ranked(
+    (board?.members ?? []).map((m) => ({ ...m, shown: counted(m, period, hidden) })),
+    (m) => m.shown[by],
   );
-  $('empty').hidden = !board || sum('tokens') > 0;
+  const sum = { tokens: 0, fresh: 0, costUSD: 0 };
+  for (const m of members) for (const key of Object.keys(sum)) sum[key] += m.shown[key];
+
+  setText($('group'), (board?.groupName ?? view.groupName).toUpperCase());
+  $('group').title = board?.groupName ?? view.groupName;
+  setText($('total'), board ? full(by, sum[by]) : '–');
+  setText($('second'), board ? second(by, sum) : boardError ? 'not loaded' : 'loading the board...');
+  const fact = factText(by, stale);
+  $('fact').hidden = !fact;
+  setText($('fact'), fact);
+  renderChart(by);
+
+  const top = members[0]?.shown[by] || 0;
+  reconcile($('members'), members, (m) => m.name, createRow, (row, m, i) => updateRow(row, m, i + 1, by, top));
+  const nothing = !!board && sum.tokens === 0;
+  const switchedOff = nothing && board.members.some((m) => counted(m, period, new Set()).tokens > 0);
+  $('empty').hidden = !nothing;
+  setText($('empty'), switchedOff ? 'The tools with usage are switched off above.' : 'No usage yet.');
+  main.scrollTop = scroll;
 }
 
 // Screen readers hear a change of state once, not the "3 min ago" updates.
@@ -114,7 +283,7 @@ let announced = '';
 function announceSync() {
   let message = '';
   if (view.syncing) message = 'Syncing';
-  else if (view.lastError) message = `Sync failed: ${view.lastError}`;
+  else if (view.lastError) message = `Sync failed: ${plain(view.lastError)}`;
   else if (view.lastSync) message = 'Sync finished';
   const key = `${message}|${view.lastSync ?? ''}`;
   if (key === announced) return;
@@ -126,34 +295,59 @@ function render() {
   if (!view) return;
   $('join').hidden = view.joined;
   $('board').hidden = !view.joined || settingsOpen;
+  $('board-notes').hidden = !view.joined || settingsOpen;
   $('settings').hidden = !view.joined || !settingsOpen;
   $('tabs').hidden = !view.joined || settingsOpen;
   $('footer').hidden = !view.joined;
   if (!view.joined) return;
 
-  $('sync').disabled = view.syncing;
+  // Not `disabled`, which would take the keyboard focus away.
+  $('sync').setAttribute('aria-disabled', String(view.syncing));
   const status = $('status');
   status.classList.toggle('error', !view.syncing && !!view.lastError);
-  status.textContent = view.syncing
+  setText(status, view.syncing
     ? 'syncing...'
-    : view.lastError || (view.lastSync ? `synced ${ago(view.lastSync)}` : 'not synced yet');
+    : plain(view.lastError ?? '') || (view.lastSync ? `synced ${ago(view.lastSync)}` : 'not synced yet'));
   announceSync();
+
+  const update = newer(board?.appVersion, view.version);
+  $('update').hidden = !update;
+  setText($('update-version'), update ? `get ${board.appVersion}` : '');
   $('invite').hidden = !view.canInvite;
+  $('invite-message').hidden = !view.canInvite;
   $('autostart').checked = view.autostart;
-  $('who').textContent = `You are ${view.name} in ${view.groupName}.`;
-  $('gear').textContent = settingsOpen ? '←' : '⚙';
-  $('gear').setAttribute('aria-label', settingsOpen ? 'Back to the board' : 'Settings');
+  setText($('who'), `You are ${view.name} in ${board?.groupName ?? view.groupName}.`);
+  setText($('about'), [view.version && `Token Arena ${view.version}`, view.server].filter(Boolean).join(' · '));
+
+  $('gear-update').hidden = !update || settingsOpen;
+  setText($('gear-icon'), settingsOpen ? '←' : '⚙');
+  $('gear').setAttribute(
+    'aria-label',
+    settingsOpen ? 'Back to the board' : update ? 'Settings, Update available' : 'Settings',
+  );
   renderBoard();
 }
 
+// Answers can arrive out of order: one that is older than what is shown is dropped.
+let stateAsked = 0;
+let stateShown = 0;
+let boardAsked = 0;
+let boardShown = 0;
+
 async function refresh() {
+  const mine = ++stateAsked;
   try {
-    view = await invoke('state');
+    const answer = await invoke('state');
+    if (mine < stateShown) return;
+    stateShown = mine;
+    view = answer;
   } catch (error) {
+    if (mine < stateShown) return;
+    stateShown = mine;
     // An unreadable config file. Without this the window stays blank.
     view = null;
-    for (const id of ['join', 'board', 'settings', 'tabs', 'footer']) $(id).hidden = true;
-    $('broken-error').textContent = String(error);
+    for (const id of ['join', 'board', 'board-notes', 'settings', 'tabs', 'footer']) $(id).hidden = true;
+    $('broken-error').textContent = plain(error);
     $('broken').hidden = false;
     return;
   }
@@ -161,16 +355,48 @@ async function refresh() {
   render();
 }
 
+async function canBeSeen() {
+  try {
+    return (await appWindow.isVisible()) && !(await appWindow.isMinimized());
+  } catch {
+    return true;
+  }
+}
+
 // The board is only fetched while someone can see it.
 async function loadBoard() {
-  if (!view?.joined || !(await appWindow.isVisible())) return;
+  if (!view?.joined) return;
+  missed = !(await canBeSeen());
+  if (missed) return;
+  const mine = ++boardAsked;
+  let answer = null;
+  let problem = '';
   try {
-    board = await invoke('board');
-    $('board-error').textContent = '';
+    answer = await invoke('board');
+    if (!Array.isArray(answer?.members)) throw new Error('unexpected server reply');
   } catch (error) {
-    $('board-error').textContent = String(error);
+    problem = plain(error?.message ?? error);
+  }
+  if (mine < boardShown) return;
+  boardShown = mine;
+  boardError = problem;
+  if (!problem) {
+    board = answer;
+    loadedAt = Date.now();
   }
   render();
+}
+
+// Showing the window also focuses it, so several events ask at once.
+let opening = null;
+
+function openBoard() {
+  opening ??= loadBoard().finally(() => (opening = null));
+}
+
+// Taking the window back from the taskbar sends no `shown`.
+function catchUp() {
+  if (missed) openBoard();
 }
 
 async function attempt(target, action) {
@@ -178,24 +404,83 @@ async function attempt(target, action) {
   try {
     await action();
   } catch (error) {
-    $(target).textContent = String(error);
+    $(target).textContent = plain(error);
   }
 }
 
+// Runs `action` once at a time. `disabled` would drop the keyboard focus.
+function onPress(id, action) {
+  const button = $(id);
+  button.addEventListener('click', async () => {
+    if (button.getAttribute('aria-disabled') === 'true') return;
+    button.setAttribute('aria-disabled', 'true');
+    await attempt('settings-error', () => action(button));
+    button.removeAttribute('aria-disabled');
+  });
+}
+
+const timers = new Map();
+
+// Shows the outcome on the right of a settings button for a moment.
+function flash(button, text, message) {
+  const note = button.lastElementChild;
+  note.dataset.usual ??= note.textContent;
+  note.textContent = text;
+  $('announce').textContent = message;
+  clearTimeout(timers.get(button));
+  timers.set(button, setTimeout(() => (note.textContent = note.dataset.usual), 4000));
+}
+
+function readLink() {
+  const text = $('link').value;
+  const link = text.trim() ? parseLink(text) : null;
+  const device = link?.kind === 'device';
+  // The other computer's name comes from the server.
+  $('name-field').hidden = device;
+  $('join-button').textContent = device ? 'Add this computer' : 'Join';
+  const hint = $('link-hint');
+  hint.classList.toggle('error', !!link?.problem);
+  setText(hint, !link ? '' : link.problem ?? (device
+    ? `Adds this computer to your name on ${link.host}`
+    : `Connects to ${link.host}`));
+  return link;
+}
+
+$('link').addEventListener('input', readLink);
+
 $('join-form').addEventListener('submit', async (event) => {
   event.preventDefault();
-  $('join-button').disabled = true;
+  const button = $('join-button');
+  if (button.getAttribute('aria-disabled') === 'true') return;
+  const link = readLink();
+  const name = link?.kind === 'device' ? '' : $('name').value.trim();
+  $('join-error').textContent = '';
+  // Never join a server that was not shown first. The hint names the problem.
+  if (!link?.kind) {
+    if (!link) $('join-error').textContent = 'Paste a link first.';
+    $('link').focus();
+    return;
+  }
+  if (link.kind === 'join' && !name) {
+    $('join-error').textContent = 'Enter your name.';
+    $('name').focus();
+    return;
+  }
+  button.setAttribute('aria-disabled', 'true');
   await attempt('join-error', async () => {
-    view = await invoke('join', {
-      link: $('link').value,
-      name: $('name').value,
-      autostart: $('join-autostart').checked,
-    });
+    const answer = await invoke('join', { link: $('link').value, name, autostart: $('join-autostart').checked });
+    stateShown = ++stateAsked;
+    view = answer;
+    // Left over if the app ran on while another group's config was moved away.
+    board = null;
+    boardError = '';
+    settingsOpen = false;
     $('link').value = '';
+    readLink();
     render();
     await loadBoard();
   });
-  $('join-button').disabled = false;
+  button.removeAttribute('aria-disabled');
 });
 
 for (const tab of tabs) {
@@ -205,46 +490,97 @@ for (const tab of tabs) {
   });
 }
 
+for (const button of metrics) {
+  button.addEventListener('click', () => {
+    savedMetric = button.dataset.by;
+    localStorage.setItem('rankBy', savedMetric);
+    render();
+  });
+}
+
+groupChart.addEventListener('pointermove', noteChart);
+groupChart.addEventListener('pointerleave', () => noteChart());
+
 $('sync').addEventListener('click', async () => {
-  $('sync').disabled = true;
-  view = await invoke('sync_now');
-  render();
+  if ($('sync').getAttribute('aria-disabled') === 'true') return;
+  $('sync').setAttribute('aria-disabled', 'true');
+  // The `sync` event at the end of every sync fetches the board.
+  await invoke('sync_now').catch(() => {});
+  await refresh();
 });
+
+$('board-retry').addEventListener('click', async () => {
+  await loadBoard();
+  if (!boardError) $('sync').focus({ preventScroll: true }); // The pressed button is gone.
+});
+
+function askSignOut(open) {
+  $('sign-out-confirm').hidden = !open;
+  $('sign-out').setAttribute('aria-expanded', String(open));
+}
 
 $('gear').addEventListener('click', () => {
+  if (!settingsOpen) boardScroll = $('board').scrollTop;
   settingsOpen = !settingsOpen;
+  $('settings-error').textContent = '';
+  askSignOut(false);
   render();
+  if (!settingsOpen) $('board').scrollTop = boardScroll;
 });
 
-$('invite').addEventListener('click', () =>
-  attempt('settings-error', async () => {
-    await invoke('copy_invite');
-    $('invite-state').textContent = 'copied';
-    $('announce').textContent = 'Invite link copied';
-    setTimeout(() => ($('invite-state').textContent = 'for friends'), 2000);
-  }),
-);
+onPress('invite', async (button) => {
+  await invoke('copy_invite');
+  flash(button, 'copied', 'Invite link copied');
+});
+onPress('invite-message', async (button) => {
+  await invoke('copy_invite_message');
+  flash(button, 'copied', 'Invite message copied');
+});
+onPress('device', async (button) => {
+  await invoke('copy_device_link');
+  flash(button, 'copied', 'Link for your other computer copied');
+});
+onPress('update', () => invoke('open_download'));
+onPress('web', () => invoke('open_board'));
+onPress('log', () => invoke('open_log'));
 
-$('web').addEventListener('click', () => attempt('settings-error', () => invoke('open_board')));
+$('sign-out').addEventListener('click', () => {
+  const open = $('sign-out-confirm').hidden;
+  askSignOut(open);
+  if (open) $('sign-out-no').focus();
+});
+$('sign-out-no').addEventListener('click', () => {
+  askSignOut(false);
+  $('sign-out').focus();
+});
+$('sign-out-confirm').addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') $('sign-out-no').click();
+});
+onPress('sign-out-yes', async () => {
+  const n = await invoke('sign_out_others');
+  askSignOut(false);
+  $('sign-out').focus();
+  flash($('sign-out'), n ? `${n} signed out` : 'none found', n ? `Signed out: ${n}` : 'No other computers');
+});
 
-$('show-payload').addEventListener('click', () =>
-  attempt('settings-error', async () => {
-    const open = $('payload').hidden;
-    $('payload').hidden = !open;
-    $('show-payload').setAttribute('aria-expanded', String(open));
-    if (open) {
-      $('payload').textContent = 'reading local usage...';
-      $('payload').textContent = await invoke('preview');
-    }
-  }),
-);
+onPress('show-payload', async (button) => {
+  const open = $('payload').hidden;
+  $('payload').hidden = !open;
+  button.setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  $('payload').textContent = 'reading local usage...';
+  try {
+    $('payload').textContent = await invoke('preview');
+  } catch (error) {
+    $('payload').textContent = '';
+    throw error;
+  }
+});
 
-$('autostart').addEventListener('change', (event) =>
-  attempt('settings-error', async () => {
-    await invoke('set_autostart', { enabled: event.target.checked });
-    await refresh();
-  }),
-);
+$('autostart').addEventListener('change', async (event) => {
+  await attempt('settings-error', () => invoke('set_autostart', { enabled: event.target.checked }));
+  await refresh();
+});
 
 $('retry').addEventListener('click', () => refresh().then(loadBoard));
 
@@ -255,6 +591,8 @@ listen('sync', async () => {
   await refresh();
   if (view && !view.syncing) await loadBoard();
 });
-listen('shown', loadBoard);
+listen('shown', openBoard);
+listen('tauri://focus', catchUp);
+document.addEventListener('visibilitychange', catchUp);
 setInterval(render, 30_000);
 refresh().then(loadBoard);

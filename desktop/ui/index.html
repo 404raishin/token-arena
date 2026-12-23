@@ -20,21 +20,34 @@
     <button type="button" class="icon" id="close" aria-label="Close to tray">&#215;</button>
   </header>
 
+  <!-- Outside the scrolling part, so a problem is always in sight. -->
+  <div id="board-notes" hidden>
+    <div class="notice" id="board-problem" hidden>
+      <p class="error" id="board-error" role="alert"></p>
+      <button type="button" id="board-retry">Retry</button>
+      <p class="muted" id="board-age" hidden></p>
+    </div>
+    <p class="notice" id="stale" hidden></p>
+  </div>
+  <p class="notice error" id="settings-error" role="alert"></p>
+
   <main id="join" hidden>
     <h1>Join a group</h1>
-    <p class="muted">Paste the invite link a friend sent you.</p>
-    <form id="join-form">
-      <label>INVITE LINK
-        <input id="link" type="text" autocomplete="off" spellcheck="false" placeholder="https://.../join#..." required>
+    <p class="muted">Paste the invite link a friend sent you, or the link you copied on your other computer.</p>
+    <form id="join-form" novalidate>
+      <label>LINK
+        <input id="link" type="text" autocomplete="off" spellcheck="false" placeholder="https://.../join#..." aria-describedby="link-hint">
       </label>
-      <label>YOUR NAME
-        <input id="name" type="text" maxlength="24" autocomplete="off" required>
+      <p class="hint" id="link-hint" role="status"></p>
+      <label id="name-field">YOUR NAME
+        <input id="name" type="text" maxlength="24" autocomplete="off">
       </label>
       <label class="check"><input id="join-autostart" type="checkbox" checked> Start with Windows</label>
       <button type="submit" class="primary" id="join-button">Join</button>
       <p class="error" id="join-error" role="alert"></p>
     </form>
-    <p class="note">Only dates, tool names, model names, token counts and estimated cost are uploaded, for all your AI tools and their history. Never prompts, code or file names.</p>
+    <p class="note">Everyone with the board link can see your name, tools, token counts and estimated cost.</p>
+    <p class="note">Token Arena is Windows software. It reads the usage logs your AI tools keep on this computer. Only dates, tool names, model names, token counts and estimated cost are uploaded, for all your AI tools and their history. Never prompts, code or file names.</p>
   </main>
 
   <main id="broken" hidden>
@@ -46,37 +59,69 @@
 
   <main id="board" hidden>
     <section class="hero">
-      <h1 class="label" id="group">Leaderboard</h1>
-      <div class="total" id="total">0</div>
-      <div class="muted" id="cost">$0.00</div>
+      <div class="top">
+        <h1 class="label" id="group">Leaderboard</h1>
+        <div class="by" id="by" role="group" aria-label="Rank by">
+          <button type="button" data-by="tokens">TOKENS</button>
+          <button type="button" data-by="fresh" title="Input and output only, without cache reads and writes">NO CACHE</button>
+          <button type="button" data-by="costUSD">COST</button>
+        </div>
+      </div>
+      <div class="total" id="total">&#8211;</div>
+      <div class="muted" id="second"></div>
+      <p class="muted" id="fact" hidden></p>
+    </section>
+    <section id="chart" aria-label="Group, last 30 days" hidden>
+      <div class="axis"><span id="chart-from"></span><span id="chart-note"></span><span id="chart-to"></span></div>
     </section>
     <div id="tools" role="group" aria-label="Tools counted on this screen"></div>
     <ol id="members"></ol>
-    <p class="muted" id="empty" hidden>No usage yet.</p>
-    <p class="error" id="board-error" role="alert"></p>
+    <p class="muted" id="empty" hidden></p>
   </main>
 
   <main id="settings" hidden>
     <h1 class="label">SETTINGS</h1>
+    <button type="button" class="item strong" id="update" hidden><span>Update available</span><span id="update-version"></span></button>
+
+    <h2 class="label">FRIENDS</h2>
     <div class="list">
-      <button type="button" class="item" id="invite" hidden><span>Copy invite link</span><span class="muted" id="invite-state">for friends</span></button>
+      <button type="button" class="item" id="invite" hidden><span>Copy invite link</span><span class="muted">for friends</span></button>
+      <button type="button" class="item" id="invite-message" hidden><span>Copy invite message</span><span class="muted">link and steps</span></button>
       <button type="button" class="item" id="web"><span>Open web board</span><span class="muted">view only</span></button>
-      <button type="button" class="item" id="show-payload" aria-expanded="false"><span>What gets uploaded</span><span class="muted">preview</span></button>
-      <pre id="payload" hidden></pre>
-      <label class="item"><span>Start with Windows</span><input id="autostart" type="checkbox"></label>
     </div>
+
+    <h2 class="label">YOUR COMPUTERS</h2>
+    <div class="list">
+      <button type="button" class="item" id="device" aria-describedby="device-note"><span>Add another computer</span><span class="muted">copy link</span></button>
+      <p class="note" id="device-note">Paste the link into Token Arena on the other computer. It works once, for 1 hour. If a tool already syncs its own logs between your computers, that usage would be counted twice.</p>
+      <button type="button" class="item" id="sign-out" aria-expanded="false" aria-controls="sign-out-confirm"><span>Sign out my other computers</span><span class="muted"></span></button>
+      <div class="confirm" id="sign-out-confirm" role="group" aria-labelledby="sign-out-question" hidden>
+        <p id="sign-out-question">Sign out every computer except this one? They stop syncing. What they uploaded stays on the board.</p>
+        <button type="button" id="sign-out-yes">Sign out</button>
+        <button type="button" id="sign-out-no">Cancel</button>
+      </div>
+    </div>
+
+    <h2 class="label">THIS COMPUTER</h2>
+    <div class="list">
+      <label class="item"><span>Start with Windows</span><input id="autostart" type="checkbox"></label>
+      <button type="button" class="item" id="show-payload" aria-expanded="false" aria-controls="payload"><span>What gets uploaded</span><span class="muted">preview</span></button>
+      <pre id="payload" tabindex="0" aria-label="What gets uploaded" hidden></pre>
+      <button type="button" class="item" id="log"><span>Open log</span><span class="muted">for problems</span></button>
+    </div>
+
     <p class="muted" id="who"></p>
+    <p class="muted" id="about"></p>
     <p class="note">Closing the window keeps Token Arena in the tray, where it syncs every 15 minutes. Right-click the tray icon to quit.</p>
     <p class="note">Switching a tool off on the board only changes your screen. It is still uploaded.</p>
-    <p class="error" id="settings-error" role="alert"></p>
   </main>
 
   <footer id="footer" hidden>
     <button type="button" id="sync">&#8635; Sync</button>
     <span class="status" id="status"></span>
-    <button type="button" class="icon" id="gear" aria-label="Settings">&#9881;</button>
+    <button type="button" class="icon" id="gear" aria-label="Settings"><span id="gear-update" hidden>Update</span><span id="gear-icon">&#9881;</span></button>
   </footer>
   <span class="sr" id="announce" role="status"></span>
-  <script src="main.js"></script>
+  <script type="module" src="main.js"></script>
 </body>
 </html>
