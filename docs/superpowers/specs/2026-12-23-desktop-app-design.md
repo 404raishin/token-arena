@@ -1,6 +1,7 @@
 # token-arena desktop app (v2): design
 
-Status: waiting for the owner's approval.
+Status: approved by the owner on 2026-12-23, with the look taken from Token
+Monitor's style (near-black, monospace, big total, thin bars), not copied.
 
 ## Intent
 

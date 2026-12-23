@@ -183,6 +183,13 @@ test('create needs the create key', async () => {
   assert.match((await cli(alice, args, { TOKEN_ARENA_CREATE_KEY: 'wrong' })).stderr, /403/);
 });
 
+test('invite links land on a page without scripts', async () => {
+  const page = await fetch(`${SERVER}/join`);
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get('content-security-policy'), /default-src 'none'/);
+  assert.match(await page.text(), /Invite link/);
+});
+
 test('plain http is refused except for localhost', async () => {
   const result = await cli(alice, ['join', '0'.repeat(32), '--server', 'http://example.com', '--name', 'x']);
   assert.match(result.stderr, /must use https/);

@@ -1,0 +1,15 @@
+{
+  "name": "token-arena-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare-ccusage": "node scripts/prepare-ccusage.js",
+    "dev": "npm run prepare-ccusage && tauri dev",
+    "build": "npm run prepare-ccusage && tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1",
+    "ccusage": "20.1.4"
+  }
+}

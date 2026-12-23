@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Token Arena</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header data-tauri-drag-region>
+    <span class="logo" data-tauri-drag-region aria-hidden="true"><i></i><i></i><i></i></span>
+    <nav id="tabs" role="tablist" hidden>
+      <button type="button" role="tab" data-period="today">TODAY</button>
+      <button type="button" role="tab" data-period="week">7 DAYS</button>
+      <button type="button" role="tab" data-period="month">30 DAYS</button>
+    </nav>
+    <span class="spacer" data-tauri-drag-region></span>
+    <button type="button" class="icon" id="minimize" aria-label="Minimize">&#8211;</button>
+    <button type="button" class="icon" id="close" aria-label="Close to tray">&#215;</button>
+  </header>
+
+  <main id="join" hidden>
+    <h1>Join a group</h1>
+    <p class="muted">Paste the invite link a friend sent you.</p>
+    <form id="join-form">
+      <label>INVITE LINK
+        <input id="link" type="text" autocomplete="off" spellcheck="false" placeholder="https://.../join#..." required>
+      </label>
+      <label>YOUR NAME
+        <input id="name" type="text" maxlength="24" autocomplete="off" required>
+      </label>
+      <label class="check"><input id="join-autostart" type="checkbox" checked> Start with Windows</label>
+      <button type="submit" class="primary" id="join-button">Join</button>
+      <p class="error" id="join-error" role="alert"></p>
+    </form>
+    <p class="note">Only dates, tool names, model names, token counts and estimated cost are uploaded. Never prompts, code or file names.</p>
+  </main>
+
+  <main id="board" hidden>
+    <section class="hero">
+      <div class="label"><span id="group"></span></div>
+      <div class="total" id="total">0</div>
+      <div class="muted" id="cost">$0.00</div>
+    </section>
+    <ol id="members"></ol>
+    <p class="muted" id="empty" hidden>No usage yet.</p>
+    <p class="error" id="board-error" role="alert"></p>
+  </main>
+
+  <main id="settings" hidden>
+    <div class="label">SETTINGS</div>
+    <div class="list">
+      <button type="button" class="item" id="invite" hidden><span>Copy invite link</span><span class="muted" id="invite-state">for friends</span></button>
+      <button type="button" class="item" id="web"><span>Open web board</span><span class="muted">view only</span></button>
+      <button type="button" class="item" id="show-payload" aria-expanded="false"><span>What gets uploaded</span><span class="muted">preview</span></button>
+      <pre id="payload" hidden></pre>
+      <label class="item"><span>Start with Windows</span><input id="autostart" type="checkbox"></label>
+    </div>
+    <p class="muted" id="who"></p>
+    <p class="note">Closing the window keeps Token Arena in the tray, where it syncs every 15 minutes. Right-click the tray icon to quit.</p>
+    <p class="error" id="settings-error" role="alert"></p>
+  </main>
+
+  <footer id="footer" hidden>
+    <button type="button" id="sync">&#8635; Sync</button>
+    <span class="status" id="status"></span>
+    <button type="button" class="icon" id="gear" aria-label="Settings">&#9881;</button>
+  </footer>
+  <script src="main.js"></script>
+</body>
+</html>

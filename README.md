@@ -4,8 +4,9 @@ A small Claude Code and Codex token usage leaderboard for friend groups.
 Own code; ccclub is a design reference only.
 
 - `cli/`: the `token-arena` command friends run, published as `token-arena-friends`. See [cli/README.md](cli/README.md).
+- `desktop/`: Windows tray app for friends: paste an invite link, done. See [desktop/README.md](desktop/README.md).
 - `server/`: Hono API and board page for Vercel with Upstash Redis.
-- `test/`: end-to-end test.
+- `test/`: end-to-end tests.
 
 ## Local development
 

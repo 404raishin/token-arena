@@ -1,0 +1,130 @@
+// The desktop app's backend against the CLI, real server and real Redis.
+// Needs `npm run redis:up`, then in desktop/src-tauri:
+// `cargo build --example driver`.
+import assert from 'node:assert/strict';
+import { execFile, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const CLI = join(root, 'cli', 'bin', 'token-arena.js');
+const DRIVER = join(root, 'desktop', 'src-tauri', 'target', 'debug', 'examples', 'driver.exe');
+const CCUSAGE = join(root, 'desktop', 'src-tauri', 'binaries', 'ccusage-x86_64-pc-windows-msvc.exe');
+const SERVER = 'http://127.0.0.1:18788';
+const ZONE = 'Asia/Kuala_Lumpur';
+
+let server;
+let owner;
+let friend;
+
+const envFor = (home, extra = {}) => {
+  const env = { ...process.env, HOME: home, USERPROFILE: home, DO_NOT_TRACK: '1', ...extra };
+  delete env.CLAUDE_CONFIG_DIR;
+  delete env.CODEX_HOME;
+  delete env.XDG_CONFIG_HOME;
+  return env;
+};
+const cli = async (home, args, extra) => (await run(process.execPath, [CLI, ...args], { env: envFor(home, extra) })).stdout;
+const app = async (home, ...args) => (await run(DRIVER, [CCUSAGE, ...args], { env: envFor(home) })).stdout.trim();
+const appError = (home, ...args) => app(home, ...args).then(() => assert.fail('expected an error'), (e) => e.stderr);
+const config = (home) => JSON.parse(readFileSync(join(home, '.token-arena', 'config.json'), 'utf8'));
+const sorted = (rows) => rows.map((r) => JSON.stringify(r)).sort().map((r) => JSON.parse(r));
+
+function logs(home, tokens) {
+  const at = new Date(Date.now() - 1000).toISOString();
+  const claude = join(home, '.claude', 'projects', 'secret-project');
+  mkdirSync(claude, { recursive: true });
+  const message = {
+    id: `msg-${tokens}`,
+    model: 'claude-sonnet-4-5-20250929',
+    content: [{ type: 'text', text: 'SECRET-PROMPT-TEXT' }],
+    usage: { input_tokens: tokens, output_tokens: 50, cache_creation_input_tokens: 10, cache_read_input_tokens: 1000 },
+  };
+  writeFileSync(
+    join(claude, 's.jsonl'),
+    JSON.stringify({ type: 'assistant', timestamp: at, sessionId: 's', requestId: `req-${tokens}`, message }) + '\n',
+  );
+  const codex = join(home, '.codex', 'sessions', ...at.slice(0, 10).split('-'));
+  mkdirSync(codex, { recursive: true });
+  const usage = { input_tokens: 200, cached_input_tokens: 80, output_tokens: 40, reasoning_output_tokens: 15, total_tokens: 240 };
+  const lines = [
+    { timestamp: at, type: 'session_meta', payload: { id: 'c', timestamp: at } },
+    { timestamp: at, type: 'turn_context', payload: { model: 'gpt-5.1-codex' } },
+    { timestamp: at, type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: usage, last_token_usage: usage } } },
+  ];
+  writeFileSync(join(codex, `rollout-${at.slice(0, 19).replaceAll(':', '-')}-c.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+}
+
+before(async () => {
+  for (const file of [DRIVER, CCUSAGE]) assert.ok(existsSync(file), `build first: ${file}`);
+  server = spawn(process.execPath, [join(root, 'server', 'dev.js')], {
+    env: {
+      ...process.env,
+      PORT: '18788',
+      CREATE_KEY: 'test-create-key',
+      UPSTASH_REDIS_REST_URL: 'http://127.0.0.1:18079',
+      UPSTASH_REDIS_REST_TOKEN: 'local-test-token',
+    },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  await new Promise((resolve, reject) => {
+    server.stdout.once('data', resolve);
+    server.once('exit', (code) => reject(new Error(`server exited with ${code}`)));
+  });
+  owner = mkdtempSync(join(tmpdir(), 'token-arena-owner-'));
+  friend = mkdtempSync(join(tmpdir(), 'token-arena-friend-'));
+  logs(owner, 100);
+  logs(friend, 7000);
+  await cli(owner, ['create', '--server', SERVER, '--name', 'owner', '--group', 'App crew', '--timezone', ZONE], {
+    TOKEN_ARENA_CREATE_KEY: 'test-create-key',
+  });
+});
+
+after(() => {
+  server?.kill();
+  for (const home of [owner, friend]) if (home) rmSync(home, { recursive: true, force: true });
+});
+
+test('the app builds the same payload as the CLI', async () => {
+  const fromApp = JSON.parse(await app(owner, 'payload', ZONE));
+  const fromCli = JSON.parse(await cli(owner, ['sync', '--dry-run']));
+  assert.ok(fromCli.rows.length >= 2);
+  assert.deepEqual(sorted(fromApp.rows), sorted(fromCli.rows));
+  assert.deepEqual(Object.keys(fromApp.rows[0]), Object.keys(fromCli.rows[0]));
+});
+
+test('a CLI membership works in the app', async () => {
+  assert.equal(await app(owner, 'sync'), String(JSON.parse(await cli(owner, ['sync', '--dry-run'])).rows.length));
+});
+
+test('join by invite link, sync twice, the CLI reads the config', async () => {
+  const link = `${SERVER}/join#${config(owner).inviteCode}`;
+  assert.match(await appError(friend, 'join', 'not a link', 'friend'), /invite link/);
+  assert.equal(await app(friend, 'join', link, ' friend '), 'App crew');
+  assert.match(await appError(friend, 'join', link, 'again'), /already belongs/);
+  await app(friend, 'sync');
+  await app(friend, 'sync');
+
+  const joined = config(friend);
+  assert.equal(joined.name, 'friend');
+  assert.equal(joined.timezone, ZONE);
+  assert.ok(!('inviteCode' in joined));
+
+  const board = await (await fetch(`${SERVER}/api/board/${joined.groupId}`)).json();
+  const tokens = Object.fromEntries(board.members.map((m) => [m.name, m.today.tokens]));
+  assert.ok(tokens.friend > tokens.owner && tokens.owner > 0, JSON.stringify(tokens));
+  assert.match(await cli(friend, ['board']), /friend/);
+});
+
+test('a taken name is refused and nothing is saved', async () => {
+  const other = mkdtempSync(join(tmpdir(), 'token-arena-other-'));
+  const link = `${SERVER}/join#${config(owner).inviteCode}`;
+  assert.match(await appError(other, 'join', link, 'OWNER'), /409/);
+  assert.ok(!existsSync(join(other, '.token-arena', 'config.json')));
+  rmSync(other, { recursive: true, force: true });
+});

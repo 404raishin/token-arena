@@ -12,6 +12,11 @@ If any upstream code is copied, keep its MIT notice for that part.
 ## Not in v1
 Hooks, background sync, statusline, auto-update, global board, profiles, share images.
 
+## v2: desktop app (approved 2026-12-23)
+Windows tray app that joins from an invite link and syncs every 15 minutes while
+running. Design: `docs/superpowers/specs/2026-12-23-desktop-app-design.md`.
+The other "not in v1" items are still out.
+
 ## Client (Node CLI)
 - Read usage through `ccusage` JSON output (pinned version) instead of writing log parsers. Check its current docs for Claude Code and Codex.
 - Upload only: date, tool, model, token counts, estimated cost.
@@ -31,7 +36,7 @@ Hooks, background sync, statusline, auto-update, global board, profiles, share i
 - Dry-run payload holds nothing beyond the listed fields.
 
 ## Later, only if wanted
-Opt-in auto sync, more tools.
+Auto sync in the CLI, more tools, macOS app.
 
 ## Rules
 English only, short comments, keep HANDOFF.md short and current, record changes.

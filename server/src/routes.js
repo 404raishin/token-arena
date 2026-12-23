@@ -10,6 +10,21 @@ export const MAX_BODY_BYTES = 256 * 1024;
 // The board shows 30 days. One extra day of slack covers midnight and clock drift.
 const KEEP_DAYS = 31;
 
+const joinPage = `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Join token-arena</title>
+<style>body{font:16px/1.6 system-ui,sans-serif;max-width:30rem;margin:3rem auto;padding:0 1rem;background:#070707;color:#ececec}</style>
+<h1>You are invited</h1>
+<ol>
+<li>Get the Token Arena installer (Windows) from whoever invited you.</li>
+<li>Open the app and paste this page's whole address into <b>Invite link</b>.</li>
+<li>Type your name and press <b>Join</b>.</li>
+</ol>
+<p>Only dates, tool names, model names, token counts and estimated cost are uploaded.</p>
+</html>`;
+
 export function createRoutes({ redis, createKey }) {
   const app = new Hono();
   const store = createStore(redis);
@@ -35,6 +50,12 @@ export function createRoutes({ redis, createKey }) {
     });
 
   app.get('/', (c) => c.text('token-arena server'));
+
+  // Where invite links land. The code is after `#`, which is never sent here.
+  app.get('/join', (c) => {
+    c.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+    return c.html(joinPage);
+  });
 
   app.post('/api/groups', async (c) => {
     // No CREATE_KEY configured means nobody can create.
