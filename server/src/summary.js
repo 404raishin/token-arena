@@ -30,7 +30,7 @@ export function summarize(slots, today) {
   const days = dictionary();
   const older = dictionary();
   const active = new Set();
-  const seen = new Set();
+  const seen = new Map();
   let at = null;
   for (const { synced, ...stored } of slots) {
     if (synced && (!at || synced.at > at)) at = synced.at;
@@ -38,13 +38,22 @@ export function summarize(slots, today) {
       const date = field.slice(0, 10);
       const tool = field.slice(11);
       const f = figures(rows);
-      // The same day with the same figures on two computers is one log, copied
-      // or synced by the tool itself.
-      const same = `${field}:${f[0]}:${f[1]}`;
-      if (f[0] > 0 && seen.has(same)) continue;
-      seen.add(same);
+      const place = date < recent ? older : (days[date] ??= dictionary());
+      // The same day with the same counts on two computers is one log, copied or
+      // synced by the tool itself. Its cost is the larger one: $0 only means that
+      // one of them could not download the prices.
+      const same = JSON.stringify([field, rows.map(({ costUSD: _, ...r }) => Object.entries(r).sort().join()).sort()]);
+      const known = seen.get(same);
+      if (f[0] > 0 && known !== undefined) {
+        if (f[2] > known) {
+          add(place, tool, [0, 0, f[2] - known]);
+          seen.set(same, f[2]);
+        }
+        continue;
+      }
+      seen.set(same, f[2]);
       if (f[0] > 0) active.add(date);
-      add(date < recent ? older : (days[date] ??= dictionary()), tool, f);
+      add(place, tool, f);
     }
   }
   let end = [...active].filter((date) => date <= today).sort().pop() ?? null;

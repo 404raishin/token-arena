@@ -95,6 +95,16 @@ pub fn set_aside() -> Result<(), String> {
         .map_err(|e| format!("cannot move {}: {e}", path.display()))
 }
 
+/// The token of a membership set aside after this computer was signed out. It no
+/// longer works, but shows the server that the same computer is coming back, so
+/// its days are not counted twice.
+pub fn old_token(server: &str) -> Option<String> {
+    let text = fs::read_to_string(path().ok()?.with_file_name("config-old.json")).ok()?;
+    let old: Config = serde_json::from_str(&text).ok()?;
+    let valid = old.token.len() == 64 && old.token.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    (old.server == server && valid).then_some(old.token)
+}
+
 /// Writes a temporary file and renames it over the old one, so a crash cannot
 /// leave a half-written token behind.
 pub fn write(config: &Config) -> Result<(), String> {

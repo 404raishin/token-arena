@@ -5,7 +5,23 @@ pub mod log;
 pub mod usage;
 
 use config::Config;
-use std::path::Path;
+use std::{
+    path::Path,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+
+/// A computer that is on but idle builds the same upload every time. The free
+/// database has a monthly limit, so an unchanged one is sent once an hour.
+const RESEND: Duration = Duration::from_secs(55 * 60);
+
+struct Sent {
+    at: Instant,
+    token: String,
+    body: String,
+}
+
+static LAST: Mutex<Option<Sent>> = Mutex::new(None);
 
 pub struct Synced {
     pub stored: u64,
@@ -40,7 +56,7 @@ pub fn join(link: &str, name: &str) -> Result<Config, String> {
     }
     config::check_writable()?;
     let data = if link.device {
-        api::join_device(&link.server, &link.code)?
+        api::join_device(&link.server, &link.code, config::old_token(&link.server))?
     } else {
         api::join(&link.server, &link.code, name)?
     };
@@ -85,14 +101,24 @@ pub fn payload(ccusage: &Path) -> Result<String, String> {
     body(ccusage, &member()?.timezone)
 }
 
-pub fn sync(ccusage: &Path) -> Result<Synced, String> {
+/// None: nothing changed since the last upload. `always` sends it all the same.
+pub fn sync(ccusage: &Path, always: bool) -> Result<Option<Synced>, String> {
     let config = member()?;
-    let reply = api::upload(&config.server, &config.token, &body(ccusage, &config.timezone)?)?;
-    Ok(Synced {
+    let body = body(ccusage, &config.timezone)?;
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let known = last.as_ref().is_some_and(|s| s.at.elapsed() < RESEND && s.token == config.token && s.body == body);
+    if known && !always {
+        return Ok(None);
+    }
+    // Forgotten until the server has it.
+    *last = None;
+    let reply = api::upload(&config.server, &config.token, &body)?;
+    *last = Some(Sent { at: Instant::now(), token: config.token, body });
+    Ok(Some(Synced {
         stored: reply["stored"].as_u64().ok_or("unexpected server reply")?,
         // Absent on older servers.
         skipped: reply["skipped"].as_u64().unwrap_or(0),
-    })
+    }))
 }
 
 pub fn board() -> Result<serde_json::Value, String> {

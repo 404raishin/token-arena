@@ -107,8 +107,12 @@ pub fn join(server: &str, code: &str, name: &str) -> Result<Value, String> {
     read(server, agent().post(format!("{server}/api/join")).send_json(&body))
 }
 
-pub fn join_device(server: &str, code: &str) -> Result<Value, String> {
-    read(server, agent().post(format!("{server}/api/devices/join")).send_json(json!({ "code": code })))
+pub fn join_device(server: &str, code: &str, old: Option<String>) -> Result<Value, String> {
+    let mut body = json!({ "code": code });
+    if let Some(old) = old {
+        body["old"] = json!(old);
+    }
+    read(server, agent().post(format!("{server}/api/devices/join")).send_json(&body))
 }
 
 /// Asks for a one-time code for another computer of this member.

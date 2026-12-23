@@ -3,7 +3,7 @@
 // `cargo build --example driver`.
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -62,6 +62,8 @@ function logs(home, tokens) {
     join(claude, 's.jsonl'),
     JSON.stringify({ type: 'assistant', timestamp: at, sessionId: 's', requestId: `req-${tokens}`, message }) + '\n',
   );
+  // One session, also when a test writes the logs again a second later.
+  rmSync(join(home, '.codex'), { recursive: true, force: true });
   const codex = join(home, '.codex', 'sessions', ...at.slice(0, 10).split('-'));
   mkdirSync(codex, { recursive: true });
   const usage = { input_tokens: 200, cached_input_tokens: 80, output_tokens: 40, reasoning_output_tokens: 15, total_tokens: 240 };
@@ -211,5 +213,22 @@ test('a device link adds a computer to the same member, until it is signed out',
   assert.equal(await app(owner, 'sign-out-others'), '1');
   assert.match(await appError(second, 'sync'), /401/);
   await app(owner, 'sync');
-  assert.ok((await tokensOf()) >= alone + 40_000, 'its usage stays counted');
+  const before = await tokensOf();
+  assert.ok(before >= alone + 40_000, 'its usage stays counted');
+
+  // It comes back with 5,000 tokens more. The same day must not count twice.
+  const comeBack = async (joinAgain) => {
+    renameSync(join(second, '.token-arena', 'config.json'), join(second, '.token-arena', 'config-old.json'));
+    await joinAgain(await app(owner, 'device-link'));
+  };
+  logs(second, 45_000);
+  await comeBack((again) => app(second, 'join', again, 'ignored'));
+  await app(second, 'sync');
+  assert.equal(await tokensOf(), before + 5_000);
+
+  await app(owner, 'sign-out-others');
+  logs(second, 48_000);
+  await comeBack((again) => cli(second, ['join', again]));
+  await cli(second, ['sync']);
+  assert.equal(await tokensOf(), before + 8_000);
 });

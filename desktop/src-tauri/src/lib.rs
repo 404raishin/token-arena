@@ -88,7 +88,7 @@ fn ccusage() -> Result<PathBuf, String> {
 }
 
 /// Runs one sync on the calling thread. Returns at once if one is running.
-fn sync(app: &AppHandle) {
+fn sync(app: &AppHandle, by_hand: bool) {
     let state = app.state::<App>();
     let _running = match state.running.try_lock() {
         Ok(guard) => guard,
@@ -101,14 +101,17 @@ fn sync(app: &AppHandle) {
         status.last_try = Some(SystemTime::now());
     }
     let _ = app.emit("sync", ());
-    let result = logged("sync", ccusage().and_then(|path| backend::sync(&path)));
+    let result = logged("sync", ccusage().and_then(|path| backend::sync(&path, by_hand)));
     {
         let mut status = state.status.lock().unwrap();
         status.syncing = false;
         status.signed_out = result.as_ref().is_err_and(|e| backend::api::is_signed_out(e));
         match result {
             Ok(done) => {
-                log::line(&format!("sync: {} rows stored, {} skipped", done.stored, done.skipped));
+                log::line(&match done {
+                    Some(done) => format!("sync: {} rows stored, {} skipped", done.stored, done.skipped),
+                    None => "sync: nothing new".to_string(),
+                });
                 status.failures = 0;
                 status.last_error = None;
                 status.last_sync = SystemTime::now()
@@ -128,7 +131,7 @@ fn sync(app: &AppHandle) {
 /// A sync someone asked for. If it fails, the short waits start over.
 fn sync_by_hand(app: &AppHandle) {
     app.state::<App>().status.lock().unwrap().failures = 0;
-    sync(app);
+    sync(app, true);
 }
 
 fn sync_in_background(app: &AppHandle) {
@@ -156,7 +159,7 @@ fn start_timer(app: AppHandle) {
         let due = last.map_or(true, |t| t.elapsed().map_or(true, |d| d >= wait_after(failures)));
         // An unreadable config also goes to `sync`, which reports it.
         if due && !matches!(backend::config::read(), Ok(None)) {
-            sync(&app);
+            sync(&app, false);
         }
         thread::sleep(Duration::from_secs(20));
     });

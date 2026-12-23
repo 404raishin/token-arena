@@ -25,9 +25,11 @@ function object(value, keys, what) {
 // pose as "Alice" with a Cyrillic "A".
 const LOOKALIKES = [/\p{Script=Latin}/u, /\p{Script=Cyrillic}/u, /\p{Script=Greek}/u];
 
+// NFKC also turns full-width letters into plain ones.
+export const tidyName = (s) => s.normalize('NFKC').replace(/ +/g, ' ').trim();
+
 function name(value, max, what) {
-  // NFKC also turns full-width letters into plain ones.
-  const s = typeof value === 'string' ? value.normalize('NFKC').replace(/ +/g, ' ').trim() : '';
+  const s = typeof value === 'string' ? tidyName(value) : '';
   const ok =
     s.length <= max &&
     /^[\p{L}\p{N}][\p{L}\p{M}\p{N} _.-]*$/u.test(s) &&
@@ -58,8 +60,11 @@ export function parseCreate(body) {
   };
 }
 
+// The name of someone who is already in. Older servers took names that a new
+// member could not choose now, so this only has to be a text.
 export function parseMember(body) {
-  return name(object(body, ['name'], 'body').name, 24, 'name');
+  const { name: value } = object(body, ['name'], 'body');
+  return typeof value === 'string' && value.trim() && value.length <= 100 ? value : fail('name is invalid');
 }
 
 export function parseRename(body) {
@@ -76,7 +81,9 @@ export function parseJoin(body) {
 }
 
 export function parseDeviceJoin(body) {
-  return code(object(body, ['code'], 'body').code);
+  const b = object(body, ['code', 'old'], 'body');
+  if (b.old !== undefined && !/^[0-9a-f]{64}$/.test(b.old)) fail('old is invalid');
+  return { code: code(b.code), old: b.old };
 }
 
 // Names come from local tools: tidy an odd one instead of losing its tokens.

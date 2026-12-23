@@ -324,6 +324,131 @@ test('made-up tools cannot swell the board', async () => {
   assert.deepEqual([more.status, more.error], [400, 'too many different tools']);
 });
 
+test('a signed-out computer that comes back keeps its place', async () => {
+  const { groupId, code } = await newGroup();
+  const first = (await join(code, 'Bob')).token;
+  const second = (await addComputer(first)).token;
+  await put(first, [row('2026-06-15', 40)]);
+  await put(second, [row('2026-06-15', 100)]);
+  // The second one is signed out, works on, and returns.
+  await reset(first);
+  const back = await api('POST', '/api/devices/join', { code: await deviceCode(first), old: second });
+  assert.equal(back.status, 201);
+  await put(back.token, [row('2026-06-15', 150)]);
+  assert.equal((await member(groupId, 'Bob')).today.tokens, 190);
+  // The first computer has its place in the members hash.
+  await reset(back.token);
+  const firstBack = await api('POST', '/api/devices/join', { code: await deviceCode(back.token), old: first });
+  await put(firstBack.token, [row('2026-06-15', 60)]);
+  assert.equal((await member(groupId, 'Bob')).today.tokens, 210);
+  assert.equal((await put(second, [row('2026-06-15', 1)])).status, 401);
+});
+
+test("someone else's old token gives no place", async () => {
+  const { groupId, code } = await newGroup();
+  const bob = (await join(code, 'Bob')).token;
+  const eve = (await join(code, 'Eve')).token;
+  await put(bob, [row('2026-06-15', 10)]);
+  const joined = await api('POST', '/api/devices/join', { code: await deviceCode(eve), old: bob });
+  assert.equal(joined.name, 'Eve');
+  assert.equal((await put(bob, [row('2026-06-15', 11)])).status, 200);
+  assert.equal((await member(groupId, 'Bob')).today.tokens, 11);
+  assert.equal((await api('POST', '/api/devices/join', { code: await deviceCode(eve), old: 'x' })).status, 400);
+});
+
+test('names that older servers took can be managed', async () => {
+  for (const [stored, typed] of [['Dana  Lee', 'Dana Lee'], ['Ｄａｎａ', 'dana'], ['Dаna', 'Dаna']]) {
+    const { groupId, code } = await newGroup();
+    await redis.hset(`ta:members:${groupId}`, { [`n:${stored.toLowerCase()}`]: { uid: `old-${groupId}`, name: stored } });
+    assert.equal((await manage(groupId, 'rejoin', { name: typed })).status, 200, stored);
+    if (stored !== typed) {
+      const joined = await join(code, typed);
+      assert.equal(joined.name, stored, JSON.stringify(joined));
+    }
+    assert.equal((await manage(groupId, 'remove', { name: stored })).status, 200, stored);
+    assert.equal((await manage(groupId, 'remove', { name: stored })).status, 404, stored);
+  }
+});
+
+test('a member removed during a request stays removed', async () => {
+  const requests = {
+    sync: ({ token }) => () => put(token, [row('2026-06-15', 5)]),
+    'first request of an old token': async ({ token, groupId }) => {
+      const key = `ta:token:${sha256(token)}`;
+      const { v, ...old } = redis.data.get(key);
+      redis.data.set(key, old);
+      redis.data.get(`ta:members:${groupId}`).set('n:bob', { uid: old.uid, name: 'Bob' });
+      return () => put(token, [row('2026-06-15', 5)]);
+    },
+    'sign out others': ({ token }) => () => reset(token),
+    'add a computer': async ({ token }) => {
+      const code = await deviceCode(token);
+      return () => joinDevice(code);
+    },
+    rejoin: async ({ groupId, code }) => {
+      await manage(groupId, 'rejoin', { name: 'Bob' });
+      return () => join(code, 'Bob');
+    },
+  };
+  for (const [what, prepare] of Object.entries(requests)) {
+    // The removal happens right before command number n of the request.
+    for (let n = 1, done = true; done; n += 1) {
+      const { groupId, code } = await newGroup();
+      const { token } = await join(code, 'Bob');
+      const second = (await addComputer(token)).token;
+      const request = await prepare({ token, groupId, code });
+      done = false;
+      let count = 0;
+      redis.before = async () => {
+        count += 1;
+        if (count !== n) return;
+        redis.before = undefined;
+        done = true;
+        await manage(groupId, 'remove', { name: 'Bob' });
+      };
+      const answer = await request();
+      redis.before = undefined;
+      if (!done) break;
+      const where = `${what}, command ${n}`;
+      // A rejoin that starts after the removal is a new member, which is fine.
+      if (what === 'rejoin' && answer.status === 201 && (await put(answer.token, [row('2026-06-15', 1)])).status === 200) continue;
+      assert.equal(redis.data.get(`ta:members:${groupId}`).size, 1, where);
+      assert.equal(redis.data.get(`ta:devices:${groupId}`)?.size ?? 0, 0, where);
+      assert.equal(redis.data.get(`ta:summary:${groupId}`)?.size ?? 0, 0, where);
+      assert.deepEqual([...redis.data.keys()].filter((key) => key.startsWith(`ta:usage:${groupId}`)), [], where);
+      for (const t of [token, second, answer.token].filter(Boolean)) {
+        assert.equal((await put(t, [row('2026-06-15', 5)])).status, 401, where);
+      }
+    }
+  }
+});
+
+test('a copied log without prices does not hide the cost', async () => {
+  const { groupId, code } = await newGroup();
+  const first = (await join(code, 'Bob')).token;
+  const second = (await addComputer(first)).token;
+  await put(first, [row('2026-06-15', 100, { costUSD: 0 })]);
+  await put(second, [row('2026-06-15', 100, { costUSD: 5 })]);
+  const { today } = await member(groupId, 'Bob');
+  assert.deepEqual([today.tokens, today.costUSD], [100, 5]);
+  // Same counts from another model are other work.
+  await put(second, [row('2026-06-15', 100, { model: 'another', costUSD: 5 })]);
+  assert.equal((await member(groupId, 'Bob')).today.tokens, 200);
+});
+
+test('a sync writes only the days that changed', async () => {
+  const { token } = await newGroup();
+  const days = [row('2026-06-13', 1), row('2026-06-14', 2), row('2026-06-15', 3)];
+  await put(token, days);
+  const written = [];
+  redis.before = (name, [key, fields]) => {
+    if (name === 'hset' && key.startsWith('ta:usage')) written.push(...Object.keys(fields));
+  };
+  await put(token, [...days.slice(0, 2), row('2026-06-15', 4)]);
+  redis.before = undefined;
+  assert.deepEqual(written.sort(), ['2026-06-15:claude', 'synced']);
+});
+
 test('two computers added at once never exceed five', async () => {
   const { token } = await newGroup();
   for (let i = 0; i < 3; i += 1) await addComputer(token);

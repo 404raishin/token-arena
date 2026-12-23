@@ -19,7 +19,8 @@ Closing the window keeps the app in the tray. Right-click the tray icon to quit.
 - **Updates:** the app tells you when there is a new version. Download it and
   install it over the old one. Coming from 0.2.1 or older, choose **Do not
   uninstall**, or switch "Start with Windows" on again afterwards.
-- **Lost computer or settings:** ask the group's owner to let you rejoin, then
+- **Lost computer or settings:** if another computer of yours still works, use
+  **Add another computer** there. Otherwise ask the group's owner to let you rejoin, then
   join again with the invite link and the same name.
 - **"This computer was signed out":** press **Join again** and use a link from
   your other computer, or ask the owner to let you rejoin. The old settings are

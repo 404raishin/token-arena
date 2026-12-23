@@ -10,7 +10,7 @@ fn main() {
     let result = match args.as_slice() {
         [ccusage, "payload"] => backend::payload(Path::new(ccusage)),
         [_, "join", link, name] => backend::join(link, name).map(|c| c.group_name),
-        [ccusage, "sync"] => backend::sync(Path::new(ccusage)).map(|s| s.stored.to_string()),
+        [ccusage, "sync"] => backend::sync(Path::new(ccusage), true).map(|s| s.map_or(0, |s| s.stored).to_string()),
         [_, "board"] => backend::board().map(|b| b.to_string()),
         [_, "invite-message"] => backend::invite_message(),
         [_, "device-link"] => backend::device_link(),

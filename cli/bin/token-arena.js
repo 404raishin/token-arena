@@ -2,7 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { boardText, RANKINGS } from '../src/board.js';
-import { checkWritable, configPath, isId, readConfig, serverUrl, writeConfig } from '../src/config.js';
+import { checkWritable, configPath, isId, oldToken, readConfig, serverUrl, writeConfig } from '../src/config.js';
 import { clean } from '../src/text.js';
 import { collectRows } from '../src/usage.js';
 
@@ -66,7 +66,7 @@ async function call(server, path, { method = 'GET', headers = {}, body } = {}) {
   if (!res.ok || !data) {
     const reason = typeof data?.error === 'string' ? data.error : 'not a token-arena response';
     const help = res.status === 401
-      ? `\nThis computer was signed out or removed. To join again, move ${configPath()} away first`
+      ? `\nThis computer was signed out or removed. To join again,\nrename ${configPath()} to config-old.json first`
       : '';
     throw new Error(`server said ${res.status}: ${reason}${help}`);
   }
@@ -146,7 +146,7 @@ async function join(values, text) {
   // A device link belongs to a member, so the server knows the name.
   const name = device ? undefined : newName(values);
   await checkWritable();
-  const body = JSON.stringify(device ? { code } : { code, name });
+  const body = JSON.stringify(device ? { code, old: await oldToken(server) } : { code, name });
   const data = await call(server, device ? '/api/devices/join' : '/api/join', { method: 'POST', body });
   const config = await saveMembership(server, data, name);
   const as = device ? ` as another computer of "${config.name}"` : '';
