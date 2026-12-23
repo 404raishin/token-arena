@@ -24,7 +24,8 @@ npm install
 npm run build
 ```
 
-The installer lands in `src-tauri/target/release/bundle/nsis/`.
+The installer lands in `src-tauri/target/release/bundle/nsis/`. It carries
+`vcruntime140.dll` from the build tools, which `ccusage.exe` needs on a clean PC.
 
 ## Test
 

@@ -33,3 +33,4 @@
   `docker compose` directly. Shells opened before the Rust install need
   `%USERPROFILE%\.cargo\bin` added to PATH.
 - The app and a dev build share one identifier: quit one to run the other.
+- `ccusage.exe` needs `vcruntime140.dll`; the installer must keep shipping it.
