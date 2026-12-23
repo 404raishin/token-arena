@@ -11,8 +11,8 @@
 - Nothing.
 
 ## Next
-- Owner adds `CREATE_KEY`, redeploys, then runs `create` and `sync` to prove
-  the live write path.
+- Owner runs `create` and `sync` to prove the live write path. `CREATE_KEY` is
+  set; the owner's copy is `~/token-arena-create-key.txt`.
 - Owner publishes `cli/` (see README.md).
 - Pick a license before publishing. Publish before sharing invites.
 
