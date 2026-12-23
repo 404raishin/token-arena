@@ -4,6 +4,8 @@
 - v1: CLI (create, join, sync, board), server API and board page.
 - `npm test` passes against real Redis, also with the packed CLI.
 - Claude totals matched `ccusage claude daily` on real logs.
+- Live create and sync work: the owner's group exists. The create key copy is
+  `~/token-arena-create-key.txt`.
 - Deployed to https://token-arena-ashen.vercel.app (project `token-arena`,
   free Upstash `token-arena-redis`, both in `sin1`). Redis reads work live.
 
@@ -11,9 +13,10 @@
 - Nothing.
 
 ## Next
-- Owner runs `create` and `sync` to prove the live write path. `CREATE_KEY` is
-  set; the owner's copy is `~/token-arena-create-key.txt`.
-- Owner publishes `cli/` (see README.md).
+- Owner approves the desktop app design:
+  `docs/superpowers/specs/2026-12-23-desktop-app-design.md`. Then install Rust
+  and C++ Build Tools (both missing) and build it.
+- `cli/` is not published on npm, so printed `npx` lines do not work yet.
 - Pick a license before publishing. Publish before sharing invites.
 
 ## Gotchas
