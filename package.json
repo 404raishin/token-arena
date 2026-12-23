@@ -6,7 +6,9 @@
     "setup": "npm install --prefix server && npm install --prefix cli",
     "redis:up": "docker compose -f test/docker-compose.yml up -d",
     "redis:down": "docker compose -f test/docker-compose.yml down",
-    "test": "node --test test/server.test.js test/e2e.test.js",
-    "test:desktop": "cargo build --example driver --manifest-path desktop/src-tauri/Cargo.toml && node --test test/desktop.test.js"
+    "test": "node --test \"test/{server,pages,cli,ui}.test.js\"",
+    "test:e2e": "node --test test/e2e.test.js",
+    "test:desktop": "cargo build --example driver --manifest-path desktop/src-tauri/Cargo.toml && node --test test/desktop.test.js",
+    "test:all": "npm test && npm run test:e2e && npm run test:desktop && cargo test --lib --manifest-path desktop/src-tauri/Cargo.toml"
   }
 }
