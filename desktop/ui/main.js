@@ -13,10 +13,8 @@ let settingsOpen = false;
 // Tools switched off on this screen. New tools start switched on.
 let hidden = new Set(JSON.parse(localStorage.getItem('hiddenTools') ?? '[]'));
 
-const LABELS = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', antigravity: 'Antigravity', dsh: 'DeepSeek Harness' };
-
 const count = (n) => Math.round(n).toLocaleString('en-US');
-const money = (n) => `$${n.toFixed(2)}`;
+const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
 function ago(ms) {
   const minutes = Math.floor((Date.now() - ms) / 60000);
@@ -64,7 +62,7 @@ function renderTools() {
     ...[...all]
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .map(([id, tokens]) => {
-        const chip = el('button', 'chip', LABELS[id] ?? id);
+        const chip = el('button', 'chip', board.labels?.[id] ?? id);
         chip.type = 'button';
         chip.dataset.tool = id;
         chip.setAttribute('aria-pressed', String(!hidden.has(id)));
@@ -82,14 +80,14 @@ function renderTools() {
 
 function renderBoard() {
   renderTools();
-  for (const tab of tabs) tab.setAttribute('aria-selected', String(tab.dataset.period === period));
+  for (const tab of tabs) tab.setAttribute('aria-pressed', String(tab.dataset.period === period));
   $('group').textContent = `${view.groupName.toUpperCase()} · TOKENS`;
   const members = (board?.members ?? [])
     .map((m) => ({ ...m, shown: counted(m) }))
     .sort((a, b) => b.shown.tokens - a.shown.tokens || a.name.localeCompare(b.name));
   const sum = (key) => members.reduce((total, m) => total + m.shown[key], 0);
   $('total').textContent = count(sum('tokens'));
-  $('cost').textContent = money(sum('costUSD'));
+  $('cost').textContent = usd.format(sum('costUSD'));
   const top = members[0]?.shown.tokens || 0;
   $('members').replaceChildren(
     ...members.map((member, i) => {
@@ -98,7 +96,7 @@ function renderBoard() {
       const synced = Date.parse(member.syncedAt);
       who.append(el('small', '', synced ? `synced ${ago(synced)}` : 'not synced yet'));
       const figures = el('div', 'figures', count(member.shown.tokens));
-      figures.append(el('small', '', money(member.shown.costUSD)));
+      figures.append(el('small', '', usd.format(member.shown.costUSD)));
       const bar = el('div', 'bar');
       const fill = el('i');
       fill.style.setProperty('--share', `${top ? (member.shown.tokens / top) * 100 : 0}%`);
@@ -108,6 +106,20 @@ function renderBoard() {
     }),
   );
   $('empty').hidden = !board || sum('tokens') > 0;
+}
+
+// Screen readers hear a change of state once, not the "3 min ago" updates.
+let announced = '';
+
+function announceSync() {
+  let message = '';
+  if (view.syncing) message = 'Syncing';
+  else if (view.lastError) message = `Sync failed: ${view.lastError}`;
+  else if (view.lastSync) message = 'Sync finished';
+  const key = `${message}|${view.lastSync ?? ''}`;
+  if (key === announced) return;
+  announced = key;
+  $('announce').textContent = message;
 }
 
 function render() {
@@ -125,7 +137,7 @@ function render() {
   status.textContent = view.syncing
     ? 'syncing...'
     : view.lastError || (view.lastSync ? `synced ${ago(view.lastSync)}` : 'not synced yet');
-  status.title = view.lastError || '';
+  announceSync();
   $('invite').hidden = !view.canInvite;
   $('autostart').checked = view.autostart;
   $('who').textContent = `You are ${view.name} in ${view.groupName}.`;
@@ -198,6 +210,7 @@ $('invite').addEventListener('click', () =>
   attempt('settings-error', async () => {
     await invoke('copy_invite');
     $('invite-state').textContent = 'copied';
+    $('announce').textContent = 'Invite link copied';
     setTimeout(() => ($('invite-state').textContent = 'for friends'), 2000);
   }),
 );

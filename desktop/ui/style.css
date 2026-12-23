@@ -10,6 +10,13 @@
   --orange: #c87c5b;
   --violet: #5d5fee;
   --red: #f47788;
+  --hover: #1a1a1a;
+  --active: #2a2a2a;
+  --track: #1d1d1d;
+  --thumb: #383838;
+  --disabled: #555;
+  --strong: #fff;
+  --on-strong: #000;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -39,19 +46,22 @@ header, footer { display: flex; align-items: center; gap: 8px; }
 
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 5px 10px; }
-button:hover:enabled { background: #1a1a1a; }
+button:hover:enabled { background: var(--hover); }
 button:disabled { cursor: default; color: var(--muted); }
 button:focus-visible, input:focus-visible { outline: 1px solid var(--blue); outline-offset: 1px; }
 .icon { width: 30px; height: 28px; padding: 0; font-size: 15px; line-height: 1; }
 
-nav { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
-nav button { height: 22px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 11px; }
-nav button[aria-selected="true"] { background: #2a2a2a; color: var(--text); }
+.tabs { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.tabs button { height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 11px; }
+.tabs button[aria-pressed="true"] { background: var(--active); color: var(--text); }
 
-main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
-main::-webkit-scrollbar, pre::-webkit-scrollbar { width: 0; height: 0; }
+/* The right padding reaches into the body's, so a scrollbar never covers figures. */
+main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; margin-right: -10px; padding-right: 10px; }
+/* A thin scrollbar, so a long list shows that there is more. */
+main, pre, .status.error { scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
 
-.label { color: var(--muted); font-size: 11px; letter-spacing: 0.06em; }
+.label { color: var(--muted); font-size: 11px; font-weight: 400; letter-spacing: 0.06em; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .muted { color: var(--muted); }
 .note { color: var(--muted); font-size: 12px; }
 .error { color: var(--red); overflow-wrap: anywhere; }
@@ -73,20 +83,20 @@ li { display: grid; grid-template-columns: 20px 1fr auto; gap: 2px 8px; align-it
 .who small { display: block; color: var(--muted); font-size: 11px; }
 .figures { text-align: right; font-variant-numeric: tabular-nums; }
 .figures small { display: block; color: var(--muted); font-size: 11px; }
-.bar { grid-column: 1 / -1; height: 6px; margin-top: 4px; border-radius: 3px; background: #1d1d1d; overflow: hidden; }
-.bar i { display: block; height: 100%; width: var(--share, 0%); border-radius: 3px; background: var(--blue); transition: width 0.4s ease; }
+.bar { grid-column: 1 / -1; height: 6px; margin-top: 4px; border-radius: 3px; background: var(--track); overflow: hidden; }
+.bar i { display: block; height: 100%; width: var(--share, 0%); border-radius: 3px; background: var(--blue); }
 li:first-child .bar i { background: var(--violet); }
 li.me .bar i { background: var(--orange); }
 
-h1 { font: 700 22px "Segoe UI", sans-serif; margin-top: 12px; }
+#join h1 { font: 700 22px "Segoe UI", sans-serif; margin-top: 12px; }
 form { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
 form label { display: flex; flex-direction: column; gap: 5px; color: var(--muted); font-size: 11px; letter-spacing: 0.06em; }
 input[type="text"] { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 12px; user-select: text; }
 form label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 12px; letter-spacing: 0; }
 input[type="checkbox"] { width: 14px; height: 14px; accent-color: var(--blue); }
-.primary { padding: 9px; background: var(--text); color: #000; font-weight: 700; }
-.primary:hover:enabled { background: #fff; }
-.primary:disabled { background: #555; }
+.primary { padding: 9px; background: var(--text); color: var(--on-strong); font-weight: 700; }
+.primary:hover:enabled { background: var(--strong); }
+.primary:disabled { background: var(--disabled); }
 
 .list { display: flex; flex-direction: column; gap: 4px; }
 .item { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); text-align: left; cursor: pointer; }
@@ -94,5 +104,13 @@ pre { flex: none; max-height: 220px; overflow: auto; padding: 10px; border: 1px 
 
 footer button { display: inline-flex; align-items: center; gap: 6px; height: 30px; }
 .status { flex: 1; min-width: 0; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.status.error { color: var(--red); }
+.status.error { color: var(--red); white-space: normal; overflow-wrap: anywhere; max-height: 5.8em; overflow-y: auto; user-select: text; }
 footer .icon { justify-content: center; }
+
+/* Narrower than the window allows, which only zoom can cause: keep Close reachable. */
+@media (max-width: 320px) {
+  body { padding-inline: 8px; }
+  main { margin-right: -6px; padding-right: 6px; }
+  .logo { display: none; }
+  .tabs button { padding: 0 4px; }
+}

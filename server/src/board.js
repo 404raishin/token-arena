@@ -31,10 +31,13 @@ export function buildBoard(group, members, now = new Date()) {
     }
     return sum;
   };
+  const tools = new Set(members.flatMap(({ days }) => Object.keys(days).map((field) => field.slice(11))));
   return {
     groupName: group.name,
     timezone: group.timezone,
     today,
+    // Display names, so the app does not keep its own list.
+    labels: Object.fromEntries([...tools].map((id) => [id, toolLabel(id)])),
     members: members.map(({ name, syncedAt, days }) => ({
       name,
       syncedAt,
@@ -74,12 +77,12 @@ function panel(board, range, now) {
   const sum = (key) => all.reduce((total, t) => total + t[key], 0);
   const top = ranked[0]?.[range.key].tokens || 0;
   return html`<section id="${range.key}">
-    <h2 class="label">${board.groupName.toUpperCase()} · ${range.label.toUpperCase()}</h2>
+    <h2 class="label">${range.label.toUpperCase()} · TOKENS</h2>
     <div class="total">${count.format(sum('tokens'))}</div>
     <div class="muted">${usd.format(sum('costUSD'))}</div>
-    <div class="chips">
-      ${byTool(all).map(([id, tokens]) => html`<span class="chip">${toolLabel(id)} <b>${compact.format(tokens)}</b></span>`)}
-    </div>
+    <ul class="breakdown" aria-label="By tool">
+      ${byTool(all).map(([id, tokens]) => html`<li>${toolLabel(id)} <b>${compact.format(tokens)}</b></li>`)}
+    </ul>
     <ol class="members">
       ${ranked.map((m, i) => {
         const { tokens, costUSD } = m[range.key];
@@ -98,45 +101,49 @@ function panel(board, range, now) {
 
 // The tabs are radio buttons, so switching needs no script.
 const BOARD_CSS = `
-.pick { position: absolute; opacity: 0; pointer-events: none; }
-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
-header h1 { display: flex; align-items: center; gap: 10px; margin: 0; font: inherit; }
-nav { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
-nav label { padding: 4px 11px; border-radius: 6px; color: var(--muted); font-size: 11px; cursor: pointer; }
-section { display: none; margin-top: 26px; }
-h2 { font-weight: 400; overflow-wrap: anywhere; }
+.group { font-size: 24px; margin: 22px 0 14px; }
+.tabs { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.tabs input { position: absolute; opacity: 0; pointer-events: none; }
+.tabs label { display: inline-flex; align-items: center; padding: 4px 12px; border-radius: 6px; color: var(--muted); font-size: 11px; cursor: pointer; }
+.tabs input:checked + label { background: var(--active); color: var(--text); }
+.tabs input:focus-visible + label { outline: 2px solid var(--blue); }
+section { display: none; margin-top: 22px; }
+h2 { font-weight: 400; }
 .total { font: 700 40px/1.15 "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; margin: 8px 0 2px; }
-.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 14px; }
-.chip { padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); font-size: 11px; }
-.chip b { color: var(--muted); font-weight: 400; margin-left: 4px; }
+.breakdown { display: flex; flex-wrap: wrap; gap: 2px 18px; list-style: none; margin-top: 12px; color: var(--muted); font-size: 11px; }
+.breakdown b { color: var(--text); font-weight: 400; margin-left: 4px; font-variant-numeric: tabular-nums; }
 .members { list-style: none; margin-top: 10px; }
 .members li { display: grid; grid-template-columns: 20px 1fr auto; gap: 2px 8px; padding: 12px 0; border-bottom: 1px solid var(--divider); }
 .who { min-width: 0; overflow-wrap: anywhere; }
 .figures { text-align: right; font-variant-numeric: tabular-nums; }
 small { display: block; color: var(--muted); font-size: 11px; }
-.bar { grid-column: 1 / -1; height: 6px; margin-top: 4px; border-radius: 3px; background: #1d1d1d; overflow: hidden; }
+.bar { grid-column: 1 / -1; height: 6px; margin-top: 4px; border-radius: 3px; background: var(--track); overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: 3px; background: var(--blue); }
 .members li:first-child .bar i { background: var(--violet); }
+@media (pointer: coarse) {
+  .tabs label { min-height: 44px; padding: 4px 14px; }
+  .app-link { display: inline-block; padding: 12px 0; }
+}
+/* A browser too old for :has() shows every period, one under the other. */
+@supports not selector(:has(a)) { section { display: block; } }
 ${RANGES.map(
-  ({ key }) => `#pick-${key}:checked ~ #${key} { display: block; }
-#pick-${key}:checked ~ header label[for="pick-${key}"] { background: #2a2a2a; color: var(--text); }
-#pick-${key}:focus-visible ~ header label[for="pick-${key}"] { outline: 2px solid var(--blue); }`,
+  ({ key }) => `main:has(#pick-${key}:checked) #${key} { display: block; }`,
 ).join('\n')}
 `;
 
 export function boardPage(board, now = Date.now()) {
   return page(
     `${board.groupName} - Token Arena`,
-    html`${RANGES.map(
-        (r, i) => html`<input class="pick" type="radio" name="period" id="pick-${r.key}" aria-label="${r.label}" ${i === 0 ? 'checked' : ''} />`,
-      )}
-      <header>
-        <h1>${logo}<span class="label">TOKEN ARENA</span></h1>
-        <nav>${RANGES.map((r) => html`<label for="pick-${r.key}">${r.tab}</label>`)}</nav>
-      </header>
+    html`<div class="brand">${logo}<span class="label">TOKEN ARENA</span></div>
+      <h1 class="group">${board.groupName}</h1>
+      <div class="tabs" role="radiogroup" aria-label="Period">
+        ${RANGES.map(
+          (r, i) => html`<input type="radio" name="period" id="pick-${r.key}" aria-label="${r.label}" ${i === 0 ? 'checked' : ''} /><label for="pick-${r.key}">${r.tab}</label>`,
+        )}
+      </div>
       ${RANGES.map((r) => panel(board, r, now))}
       <p class="note">Tokens include input, output and cache. Cost is an estimate. Days follow ${board.timezone}, today is ${board.today}.</p>
-      <p class="note"><a href="${DOWNLOAD_URL}">Get the Windows app</a></p>`,
+      <p class="note"><a class="app-link" href="${DOWNLOAD_URL}">Get the Windows app</a></p>`,
     BOARD_CSS,
   );
 }

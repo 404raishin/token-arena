@@ -6,7 +6,8 @@ import { html, raw } from 'hono/html';
 export const DOWNLOAD_URL = 'https://github.com/404raishin/token-arena/releases/latest';
 
 const CSS = `
-:root { color-scheme: dark; --bg: #070707; --panel: #101010; --line: #222; --divider: #181818; --text: #ececec; --muted: #8d8d8d; --blue: #3f86ee; --orange: #c87c5b; --violet: #5d5fee; }
+/* Same token names and values as desktop/ui/style.css. */
+:root { color-scheme: dark; --bg: #070707; --panel: #101010; --line: #222; --divider: #181818; --text: #ececec; --muted: #8d8d8d; --blue: #3f86ee; --violet: #5d5fee; --active: #2a2a2a; --track: #1d1d1d; --strong: #fff; --on-strong: #000; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { min-height: 100vh; background: var(--bg); color: var(--text); font: 13px/1.5 "Cascadia Mono", Consolas, ui-monospace, "Microsoft YaHei UI", monospace; }
 main { max-width: 440px; margin: 0 auto; padding: 24px 18px 40px; }
@@ -20,9 +21,10 @@ a { color: inherit; }
 .label { color: var(--muted); font-size: 11px; letter-spacing: 0.06em; }
 .muted, .note { color: var(--muted); }
 .note { font-size: 12px; margin-top: 20px; }
-h1 { font: 700 30px/1.2 "Segoe UI", system-ui, sans-serif; margin: 28px 0 8px; overflow-wrap: anywhere; }
-.button { display: block; margin-top: 22px; padding: 12px; border-radius: 8px; background: var(--text); color: #000; font-weight: 700; text-align: center; text-decoration: none; }
-.button:hover { background: #fff; }
+h1 { font: 700 30px/1.2 "Segoe UI", system-ui, sans-serif; margin: 28px 0 8px; overflow-wrap: anywhere; text-wrap: balance; }
+p { text-wrap: pretty; }
+.button { display: block; margin-top: 22px; padding: 12px; border-radius: 8px; background: var(--text); color: var(--on-strong); font-weight: 700; text-align: center; text-decoration: none; }
+.button:hover { background: var(--strong); }
 a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .steps { list-style: none; counter-reset: step; margin-top: 18px; display: flex; flex-direction: column; gap: 6px; }
 .steps li { counter-increment: step; display: flex; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }

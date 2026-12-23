@@ -9,12 +9,12 @@
 <body>
   <header data-tauri-drag-region>
     <span class="logo" data-tauri-drag-region aria-hidden="true"><i></i><i></i><i></i></span>
-    <nav id="tabs" role="tablist" hidden>
-      <button type="button" role="tab" data-period="today">TODAY</button>
-      <button type="button" role="tab" data-period="week">7D</button>
-      <button type="button" role="tab" data-period="month">30D</button>
-      <button type="button" role="tab" data-period="total">TOTAL</button>
-    </nav>
+    <div class="tabs" id="tabs" role="group" aria-label="Period" hidden>
+      <button type="button" data-period="today">TODAY</button>
+      <button type="button" data-period="week">7D</button>
+      <button type="button" data-period="month">30D</button>
+      <button type="button" data-period="total">TOTAL</button>
+    </div>
     <span class="spacer" data-tauri-drag-region></span>
     <button type="button" class="icon" id="minimize" aria-label="Minimize">&#8211;</button>
     <button type="button" class="icon" id="close" aria-label="Close to tray">&#215;</button>
@@ -39,7 +39,7 @@
 
   <main id="board" hidden>
     <section class="hero">
-      <div class="label"><span id="group"></span></div>
+      <h1 class="label" id="group">Leaderboard</h1>
       <div class="total" id="total">0</div>
       <div class="muted" id="cost">$0.00</div>
     </section>
@@ -50,7 +50,7 @@
   </main>
 
   <main id="settings" hidden>
-    <div class="label">SETTINGS</div>
+    <h1 class="label">SETTINGS</h1>
     <div class="list">
       <button type="button" class="item" id="invite" hidden><span>Copy invite link</span><span class="muted" id="invite-state">for friends</span></button>
       <button type="button" class="item" id="web"><span>Open web board</span><span class="muted">view only</span></button>
@@ -69,6 +69,7 @@
     <span class="status" id="status"></span>
     <button type="button" class="icon" id="gear" aria-label="Settings">&#9881;</button>
   </footer>
+  <span class="sr" id="announce" role="status"></span>
   <script src="main.js"></script>
 </body>
 </html>
