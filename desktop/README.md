@@ -1,7 +1,8 @@
 # Token Arena for Windows
 
 A tray app. It reads the usage of the AI coding tools on your computer, uploads
-daily totals every 15 minutes while it runs, and shows your group's board.
+daily totals every 15 minutes while it runs (once an hour when nothing changed),
+and shows your group's board.
 
 ## For friends
 
