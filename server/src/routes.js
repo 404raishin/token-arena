@@ -118,11 +118,10 @@ export function createRoutes({ redis, createKey, now = () => new Date() }) {
   );
 
   app.post('/api/join', limit('secret'), async (c) => {
-    const input = parseJoin(await json(c));
-    const { gid, token, group, error } = await store.join(input);
+    const { gid, token, name, group, error } = await store.join(parseJoin(await json(c)));
     if (error) return c.json({ error }, error === 'unknown invite code' ? 404 : 409);
-    // The name as it was tidied and stored, so a client can find itself on the board.
-    return c.json({ groupId: gid, token, groupName: group.name, timezone: group.timezone, name: input.name }, 201);
+    // The name as it is stored, so a client can find itself on the board.
+    return c.json({ groupId: gid, token, groupName: group.name, timezone: group.timezone, name }, 201);
   });
 
   const signedIn = async (c, next) => {

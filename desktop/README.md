@@ -21,6 +21,9 @@ Closing the window keeps the app in the tray. Right-click the tray icon to quit.
   uninstall**, or switch "Start with Windows" on again afterwards.
 - **Lost computer or settings:** ask the group's owner to let you rejoin, then
   join again with the invite link and the same name.
+- **"This computer was signed out":** press **Join again** and use a link from
+  your other computer, or ask the owner to let you rejoin. The old settings are
+  kept as `~/.token-arena/config-old.json`.
 - **Tools in unusual places:** if you moved a tool's logs with a variable such
   as `CLAUDE_CONFIG_DIR`, set it for your Windows user, so that the app sees it.
 - **Leaving:** uninstalling removes neither what was uploaded nor

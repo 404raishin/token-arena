@@ -290,6 +290,17 @@ test('two joins at once never exceed 50 members or leave anything behind', async
   assert.equal(stored, 49 + joined);
 });
 
+test('a rejoin with other capitals gets the name the board shows', async () => {
+  const { groupId, code } = await newGroup();
+  assert.equal((await join(code, 'Bob')).name, 'Bob');
+  const taken = await join(code, 'bob');
+  assert.equal(taken.status, 409);
+  assert.match(taken.error, /already taken.*Add another computer/);
+  assert.ok(taken.error.length <= 200, 'clients cut longer texts');
+  await manage(groupId, 'rejoin', { name: 'bob' });
+  assert.equal((await join(code, 'bob')).name, 'Bob');
+});
+
 test('two computers added at once never exceed five', async () => {
   const { token } = await newGroup();
   for (let i = 0; i < 3; i += 1) await addComputer(token);

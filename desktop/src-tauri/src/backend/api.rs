@@ -6,6 +6,7 @@ use url::{Host, Url};
 
 /// A longer reason from a server would not fit the window.
 const MAX_REASON: usize = 200;
+const NOT_OURS: &str = "not a token-arena server";
 
 /// https, or http on this machine only. Returns the URL without a trailing slash.
 pub fn server_url(value: &str) -> Result<String, String> {
@@ -81,10 +82,23 @@ fn read(server: &str, sent: Result<ureq::http::Response<ureq::Body>, ureq::Error
     match data {
         Some(data) if status.is_success() => Ok(data),
         data => {
-            let reason = data.as_ref().and_then(|d| d["error"].as_str()).unwrap_or("not a token-arena server");
+            let reason = data.as_ref().and_then(|d| d["error"].as_str()).unwrap_or(NOT_OURS);
             let reason = super::clean(reason, MAX_REASON);
             Err(format!("server said {}: {reason}", status.as_u16()))
         }
+    }
+}
+
+/// Whether an error from here means that the token is no longer valid.
+pub fn is_signed_out(error: &str) -> bool {
+    error.starts_with("server said 401:")
+}
+
+/// Servers before 0.3.0 have no routes for several computers.
+fn too_old(error: String) -> String {
+    match error.ends_with(NOT_OURS) {
+        true => "this server is too old for that".to_string(),
+        false => error,
     }
 }
 
@@ -100,7 +114,7 @@ pub fn join_device(server: &str, code: &str) -> Result<Value, String> {
 /// Asks for a one-time code for another computer of this member.
 pub fn device_code(server: &str, token: &str) -> Result<String, String> {
     let request = agent().post(format!("{server}/api/devices")).header("authorization", format!("Bearer {token}"));
-    let reply = read(server, request.send_empty())?;
+    let reply = read(server, request.send_empty()).map_err(too_old)?;
     let code = reply["code"].as_str().filter(|code| is_id(code));
     code.map(str::to_string).ok_or_else(|| "unexpected server reply".to_string())
 }
@@ -109,7 +123,8 @@ pub fn device_code(server: &str, token: &str) -> Result<String, String> {
 pub fn sign_out_others(server: &str, token: &str) -> Result<u64, String> {
     let request =
         agent().post(format!("{server}/api/devices/reset")).header("authorization", format!("Bearer {token}"));
-    read(server, request.send_empty())?["signedOut"].as_u64().ok_or_else(|| "unexpected server reply".to_string())
+    let reply = read(server, request.send_empty()).map_err(too_old)?;
+    reply["signedOut"].as_u64().ok_or_else(|| "unexpected server reply".to_string())
 }
 
 pub fn upload(server: &str, token: &str, body: &str) -> Result<Value, String> {
@@ -132,6 +147,14 @@ mod tests {
 
     fn link(server: &str, device: bool) -> Link {
         Link { server: server.into(), code: CODE.into(), device }
+    }
+
+    #[test]
+    fn explains_a_refused_token_and_an_old_server() {
+        assert!(is_signed_out("server said 401: not authorized"));
+        assert!(!is_signed_out("server said 503: 401"));
+        assert_eq!(too_old(format!("server said 404: {NOT_OURS}")), "this server is too old for that");
+        assert_eq!(too_old("server said 429: wait".into()), "server said 429: wait");
     }
 
     #[test]

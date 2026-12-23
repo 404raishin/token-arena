@@ -248,6 +248,7 @@ function renderBoard() {
   setText($('board-error'), boardError && `Cannot load the board: ${boardError}`);
   $('board-age').hidden = !board;
   setText($('board-age'), board ? `Showing the board from ${ago(loadedAt)}.` : '');
+  $('signed-out').hidden = !view.signedOut;
   $('stale').hidden = !stale;
   setText($('stale'), stale ? `This board is from ${dayName(board.today)}. Sync to see today.` : '');
 
@@ -478,6 +479,7 @@ $('join-form').addEventListener('submit', async (event) => {
     $('link').value = '';
     readLink();
     render();
+    $('sync').focus();
     await loadBoard();
   });
   button.removeAttribute('aria-disabled');
@@ -582,7 +584,17 @@ $('autostart').addEventListener('change', async (event) => {
   await refresh();
 });
 
-$('retry').addEventListener('click', () => refresh().then(loadBoard));
+$('retry').addEventListener('click', async () => {
+  await refresh();
+  if (view) $(view.joined ? 'sync' : 'link').focus();
+  await loadBoard();
+});
+
+$('join-again').addEventListener('click', async () => {
+  await attempt('settings-error', () => invoke('join_again'));
+  await refresh();
+  if (view && !view.joined) $('link').focus();
+});
 
 $('minimize').addEventListener('click', () => appWindow.minimize());
 $('close').addEventListener('click', () => appWindow.hide());

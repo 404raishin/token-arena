@@ -52,6 +52,9 @@ token-arena invite          # new invite link, the old one stops working
 you pass `--timezone Area/City`. On a computer that is not in the group, add
 `--board <board link>` to the other commands.
 
+`invite` and `rename` update the computer you run them on. On your other computers
+the app keeps copying the old invite link, so copy it from this one.
+
 `rejoin` holds for one join within 7 days. Anyone with the invite link could use
 it, so tell only that person.
 

@@ -65,7 +65,10 @@ async function call(server, path, { method = 'GET', headers = {}, body } = {}) {
   const data = await res.text().then((text) => JSON.parse(text, tidy)).catch(() => null);
   if (!res.ok || !data) {
     const reason = typeof data?.error === 'string' ? data.error : 'not a token-arena response';
-    throw new Error(`server said ${res.status}: ${reason}`);
+    const help = res.status === 401
+      ? `\nThis computer was signed out or removed. To join again, move ${configPath()} away first`
+      : '';
+    throw new Error(`server said ${res.status}: ${reason}${help}`);
   }
   return data;
 }

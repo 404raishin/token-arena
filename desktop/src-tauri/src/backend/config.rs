@@ -88,6 +88,13 @@ pub fn check_writable() -> Result<(), String> {
     fs::remove_file(&probe).map_err(fail)
 }
 
+/// Moves a membership the server refuses out of the way. It is kept, not deleted.
+pub fn set_aside() -> Result<(), String> {
+    let path = path()?;
+    fs::rename(&path, path.with_file_name("config-old.json"))
+        .map_err(|e| format!("cannot move {}: {e}", path.display()))
+}
+
 /// Writes a temporary file and renames it over the old one, so a crash cannot
 /// leave a half-written token behind.
 pub fn write(config: &Config) -> Result<(), String> {

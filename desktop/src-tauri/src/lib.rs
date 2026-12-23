@@ -30,6 +30,8 @@ struct Status {
     last_error: Option<String>,
     /// Failed syncs in a row.
     failures: u32,
+    /// The server no longer knows this computer's token.
+    signed_out: bool,
 }
 
 #[derive(Default)]
@@ -50,6 +52,7 @@ struct View {
     syncing: bool,
     last_sync: Option<u64>,
     last_error: Option<String>,
+    signed_out: bool,
     version: String,
     /// The host name only, for display.
     server: String,
@@ -68,6 +71,7 @@ fn view(app: &AppHandle) -> Result<View, String> {
         syncing: status.syncing,
         last_sync: status.last_sync,
         last_error: status.last_error,
+        signed_out: status.signed_out,
         version: app.package_info().version.to_string(),
     })
 }
@@ -101,6 +105,7 @@ fn sync(app: &AppHandle) {
     {
         let mut status = state.status.lock().unwrap();
         status.syncing = false;
+        status.signed_out = result.as_ref().is_err_and(|e| backend::api::is_signed_out(e));
         match result {
             Ok(done) => {
                 log::line(&format!("sync: {} rows stored, {} skipped", done.stored, done.skipped));
@@ -247,6 +252,18 @@ fn join(app: AppHandle, link: String, name: String, autostart: bool) -> Result<V
     view(&app)
 }
 
+/// Back to the join screen, once the server has refused this computer.
+#[tauri::command(async)]
+fn join_again(app: AppHandle) -> Result<(), String> {
+    let state = app.state::<App>();
+    if !state.status.lock().unwrap().signed_out {
+        return Err("this computer is still in the group".to_string());
+    }
+    logged("leaving the group", backend::config::set_aside())?;
+    *state.status.lock().unwrap() = Status::default();
+    Ok(())
+}
+
 #[tauri::command(async)]
 fn sync_now(app: AppHandle) -> Result<View, String> {
     sync_by_hand(&app);
@@ -356,6 +373,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             state,
             join,
+            join_again,
             sync_now,
             board,
             preview,

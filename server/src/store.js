@@ -28,6 +28,8 @@ export const MAX_COMPUTERS = 5;
 const MAX_SLOTS = 20;
 // Per computer. Years of heavy use stay far below it.
 export const MAX_STORED_ROWS = 20_000;
+const NAME_TAKEN =
+  'name already taken in this group. Is it yours? Use "Add another computer" on the computer that has it, or ask the group owner to let you rejoin';
 const REJOIN_SECONDS = 7 * 24 * 60 * 60;
 const DEVICE_SECONDS = 60 * 60;
 
@@ -59,7 +61,7 @@ export function createStore(redis) {
   const addMember = async (gid, name) => {
     const members = membersKey(gid);
     const field = memberField(name);
-    const taken = { error: 'name already taken in this group' };
+    const taken = { error: NAME_TAKEN };
     const token = randomId(32);
     const hash = sha256(token);
 
@@ -70,7 +72,8 @@ export function createStore(redis) {
       await redis.set(tokenKey(hash), { gid, uid: existing.uid, v: 1 });
       await redis.hset(members, { [field]: { ...existing, token: hash } });
       if (existing.token) await redis.del(tokenKey(existing.token));
-      return { token };
+      // Typed as "bob", the board still says "Bob".
+      return { token, name: existing.name };
     }
 
     const full = { error: 'group is full' };
@@ -91,7 +94,7 @@ export function createStore(redis) {
       await redis.del(tokenKey(hash));
       return full;
     }
-    return { token };
+    return { token, name };
   };
 
   // Rewrites the member's line on the board from everything stored for them.
@@ -120,8 +123,8 @@ export function createStore(redis) {
       const invite = await redis.get(inviteKey(hash));
       const group = invite && (await redis.get(groupKey(invite.gid)));
       if (!group || (group.invite && group.invite !== hash)) return { error: 'unknown invite code' };
-      const { token, error } = await addMember(invite.gid, name);
-      return error ? { error } : { gid: invite.gid, token, group };
+      const { error, ...added } = await addMember(invite.gid, name);
+      return error ? { error } : { gid: invite.gid, group, ...added };
     },
 
     async remove(gid, name) {

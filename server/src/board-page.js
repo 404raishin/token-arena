@@ -70,11 +70,11 @@ function sparkline(days, format) {
   return html`<svg class="spark" viewBox="0 -1 29 22" preserveAspectRatio="none" role="img" aria-label="Last 30 days, best day ${format.format(top)}"><path d="M${points.join('L')}" /></svg>`;
 }
 
-// The second figure beside the one ranked by.
-const other = (totals, by, short) => {
-  if (by === 'tokens') return (short ? shortUsd : usd).format(totals.costUSD);
-  return `${(short ? compact : count).format(totals.tokens)} tokens${by === 'fresh' ? ' with cache' : ''}`;
-};
+// The second figure beside the one ranked by, as in the app.
+const other = (totals, by, short) =>
+  by === 'costUSD'
+    ? `${(short ? compact : count).format(totals.tokens)} tokens`
+    : (short ? shortUsd : usd).format(totals.costUSD);
 
 function panel(board, range, by, now) {
   const { name, full, short } = RANK[by];

@@ -111,6 +111,7 @@ test('day names', () => {
 });
 
 test('links: kind and host', () => {
+  assert.ok(parseLink(`https://arena.example/join?x=1#${CODE}`).problem);
   assert.deepEqual(parseLink(` https://arena.example/join#${CODE} `), { kind: 'join', host: 'arena.example' });
   assert.deepEqual(parseLink(`https://arena.example/device#${CODE}`), { kind: 'device', host: 'arena.example' });
   assert.deepEqual(parseLink(`https://arena.example/sub/join/#${CODE}`), { kind: 'join', host: 'arena.example' });

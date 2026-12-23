@@ -70,10 +70,10 @@ main, pre, .status.error { scrollbar-width: thin; scrollbar-color: var(--thumb) 
 #board-notes { display: flex; flex-direction: column; gap: 6px; }
 #board-notes:not(:has(> :not([hidden]))) { display: none; }
 .notice { padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 11px; }
-#board-problem { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: start; }
+#board-problem, #signed-out { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: start; }
 #board-problem .error { max-height: 5.8em; overflow-y: auto; scrollbar-width: thin; user-select: text; }
-#board-problem button { padding: 1px 8px; border-radius: 6px; }
-#board-age { grid-column: 1 / -1; }
+#board-problem button, #signed-out button { padding: 1px 8px; border-radius: 6px; }
+#board-age, #signed-out .muted { grid-column: 1 / -1; }
 
 .hero { padding: 4px 2px 2px; }
 .top { display: flex; align-items: center; gap: 8px; }

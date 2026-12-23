@@ -120,6 +120,7 @@ export function parseLink(text) {
   } catch {
     return { problem };
   }
+  if (url.search) return { problem };
   if (url.username || url.password) return { problem: 'Do not use this link: it has a user name in it.' };
   const local = /^(localhost|127(\.\d+){3}|\[::1\])$/.test(url.hostname);
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) {
