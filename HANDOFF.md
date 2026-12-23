@@ -4,13 +4,15 @@
 - CLI and server, live at https://token-arena-ashen.vercel.app (project
   `token-arena`, free Upstash `token-arena-redis`, both in `sin1`). The create
   key copy is `~/token-arena-create-key.txt`.
-- Desktop app 0.2.0 in `desktop/` (Tauri 2), released at
-  https://github.com/404raishin/token-arena/releases/tag/v0.2.0 and installed on
+- Desktop app 0.2.1 in `desktop/` (Tauri 2), released at
+  https://github.com/404raishin/token-arena/releases/tag/v0.2.1 and installed on
   the owner's machine.
 - 0.2.0: every tool ccusage reports, all history, all-time total, per-tool
   switches, web pages in the app's style.
 - `npm test`, `npm run test:desktop` and `cargo test` pass. The app and the CLI
   build identical uploads from the owner's real logs.
+- An impeccable design audit (16/20) was run on 0.2.0; its findings are fixed
+  in 0.2.1 and on the web pages. No re-audit, no screen reader test yet.
 - Checked on the live setup: the 15 minute timer syncs on its own.
 - The repository is public. This repo's git email is the GitHub noreply
   address; keep it that way.
