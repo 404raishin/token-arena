@@ -1,6 +1,6 @@
 //! Test driver for the app's backend without a window. Not part of the installer.
-//! Usage: driver <ccusage> payload | join <link> <name> | sync | syncs | board |
-//! stats | invite-message | device-link | sign-out-others | devices | sign-out-one <id>
+//! Usage: driver <ccusage> payload | local-tools | join <link> <name> | sync | syncs |
+//! board | stats | invite-message | device-link | sign-out-others | devices | sign-out-one <id>
 use std::path::Path;
 use token_arena_lib::backend;
 
@@ -22,6 +22,8 @@ fn main() {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args.as_slice() {
         [ccusage, "payload"] => backend::payload(Path::new(ccusage)),
+        [ccusage, "local-tools"] => backend::local_tools(Path::new(ccusage))
+            .and_then(|list| serde_json::to_string(&list).map_err(|e| e.to_string())),
         [_, "join", link, name] => backend::join(link, name).map(|c| c.group_name),
         [ccusage, "sync"] => backend::sync(Path::new(ccusage), true).map(|s| s.map_or(0, |s| s.stored).to_string()),
         [ccusage, "syncs"] => syncs(Path::new(ccusage)),

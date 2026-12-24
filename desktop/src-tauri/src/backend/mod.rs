@@ -28,6 +28,13 @@ pub struct Synced {
     pub skipped: u64,
 }
 
+#[derive(serde::Serialize, Debug, PartialEq)]
+pub struct LocalTool {
+    pub id: String,
+    pub last: String,
+    pub tokens: u64,
+}
+
 /// One line of plain text, for words that come from a server or another program.
 pub fn clean(text: &str, max: usize) -> String {
     // The ranges draw nothing, or reverse the text around them.
@@ -102,6 +109,32 @@ fn body(ccusage: &Path, timezone: &str) -> Result<String, String> {
 
 pub fn payload(ccusage: &Path) -> Result<String, String> {
     body(ccusage, &member()?.timezone)
+}
+
+pub fn local_tools(ccusage: &Path) -> Result<Vec<LocalTool>, String> {
+    Ok(summarize_tools(&usage::collect(ccusage, &member()?.timezone)?.rows))
+}
+
+/// Sums local usage rows per tool, newest date and highest token count first.
+fn summarize_tools(rows: &[usage::Row]) -> Vec<LocalTool> {
+    let mut tools = std::collections::BTreeMap::<String, (String, u64)>::new();
+    for row in rows {
+        let tokens = row.input_tokens + row.output_tokens + row.cache_creation_tokens + row.cache_read_tokens;
+        if tokens == 0 {
+            continue;
+        }
+        let entry = tools.entry(row.tool.clone()).or_insert_with(|| (row.date.clone(), 0));
+        if row.date > entry.0 {
+            entry.0 = row.date.clone();
+        }
+        entry.1 = entry.1.saturating_add(tokens);
+    }
+    let mut list: Vec<LocalTool> = tools
+        .into_iter()
+        .map(|(id, (last, tokens))| LocalTool { id, last, tokens })
+        .collect();
+    list.sort_by(|a, b| b.tokens.cmp(&a.tokens).then_with(|| a.id.cmp(&b.id)));
+    list
 }
 
 /// None: nothing changed since the last upload. `always` sends it all the same.
@@ -289,5 +322,34 @@ mod tests {
             assert!(text.contains(part), "{part}");
         }
         assert!(text.ends_with("\n\nhttps://arena.example/join#c0de\n"));
+    }
+
+    #[test]
+    fn sums_local_tools_by_tokens_and_newest_date() {
+        let row = |date: &str, tool: &str, model: &str, i, o, cc, cr| usage::Row {
+            date: date.into(),
+            tool: tool.into(),
+            model: model.into(),
+            input_tokens: i,
+            output_tokens: o,
+            cache_creation_tokens: cc,
+            cache_read_tokens: cr,
+            cost_usd: 0.0,
+        };
+        let rows = [
+            row("2026-06-10", "codex", "gpt-5", 100, 20, 0, 30),
+            row("2026-06-12", "claude", "opus", 10, 5, 2, 3),
+            row("2026-06-14", "claude", "sonnet", 40, 10, 5, 25),
+            row("2026-06-15", "gemini", "flash", 0, 0, 0, 0),
+            row("2026-06-11", "amp", "m", 100, 0, 0, 0),
+        ];
+        assert_eq!(
+            summarize_tools(&rows),
+            vec![
+                LocalTool { id: "codex".into(), last: "2026-06-10".into(), tokens: 150 },
+                LocalTool { id: "amp".into(), last: "2026-06-11".into(), tokens: 100 },
+                LocalTool { id: "claude".into(), last: "2026-06-14".into(), tokens: 100 },
+            ]
+        );
     }
 }

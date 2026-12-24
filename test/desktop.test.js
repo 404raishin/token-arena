@@ -295,4 +295,9 @@ test('stats and per-computer sign-out work through the backend', async () => {
   assert.equal(after.length, 1);
   assert.equal(after[0].current, true);
   assert.match(await appError(extra, 'sync'), /401/);
+
+  const tools = JSON.parse(await app(owner, 'local-tools'));
+  assert.deepEqual(tools.map((t) => t.id), ['claude', 'codex']);
+  assert.ok(tools[0].tokens > tools[1].tokens && tools[1].tokens > 0);
+  assert.match(tools[0].last, /^\d{4}-\d{2}-\d{2}$/);
 });

@@ -320,6 +320,11 @@ fn preview() -> Result<String, String> {
 }
 
 #[tauri::command(async)]
+fn local_tools() -> Result<Vec<backend::LocalTool>, String> {
+    logged("local tools", backend::local_tools(&ccusage()?))
+}
+
+#[tauri::command(async)]
 fn copy_invite(app: AppHandle) -> Result<(), String> {
     copy(&app, backend::invite_link()?)
 }
@@ -428,6 +433,7 @@ pub fn run() {
             board,
             stats,
             preview,
+            local_tools,
             copy_invite,
             copy_invite_message,
             copy_device_link,
