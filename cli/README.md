@@ -2,13 +2,25 @@
 
 Creates and manages groups, and syncs from Windows, macOS or Linux. On Windows,
 friends are better off with the [desktop app](../desktop/README.md), which syncs
-by itself. This program does nothing in the background: you run `sync`.
+by itself.
 
-Needs Node 20 or newer. It is not on npm, so run it from a copy of this
-repository after `npm install --prefix cli`. Do not run a package of a similar
-name with `npx`: it would not be ours.
+## Install on Linux
 
-Below, `token-arena` stands for `node cli/bin/token-arena.js`.
+Needs Node 20 or newer. This installs for your user only, joins the group, syncs
+once and then every 15 minutes:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/404raishin/token-arena/main/install.sh | sh -s -- "<invite link>" --name yourname
+```
+
+For another computer of yours, use its device link and leave out `--name`.
+Without a link the same command only installs, or updates to the newest version.
+The program is in `~/.local/share/token-arena`, with a link to it in
+`~/.local/bin`.
+
+Elsewhere, run it from a copy of this repository after `npm install --prefix
+cli`, as `node cli/bin/token-arena.js`. It is not on npm: do not run a package of
+a similar name with `npx`, it would not be ours.
 
 ## Join and sync
 
@@ -20,16 +32,37 @@ token-arena board               # --by tokens, no-cache or cost
 
 `sync --dry-run` prints exactly what would be uploaded and sends nothing.
 
+## Automatic sync (Linux)
+
+```sh
+token-arena autosync on
+token-arena autosync off
+journalctl --user -u token-arena   # how it went
+```
+
+It is a systemd timer of your user. Unchanged usage is sent only once an hour.
+
+- It stops while you are logged out, unless you run `loginctl enable-linger`.
+- It remembers the path of Node and variables such as `CLAUDE_CONFIG_DIR`. Run
+  `autosync on` again after changing one, or after a version manager such as nvm
+  moved Node.
+- Without systemd, let cron run `token-arena sync --if-changed`.
+
+To uninstall: `autosync off`, then delete `~/.local/bin/token-arena` and
+`~/.local/share/token-arena`.
+
 ## Several computers
 
 ```sh
 token-arena device              # on a computer that is already in the group
 token-arena join <device link>  # on the new one
+token-arena computer laptop     # what the board calls the computer you run it on
 token-arena sign-out-others     # keeps only the computer you run it on
 ```
 
 The device link works once, within an hour. It uploads under your name, so do
-not share it. The board adds your computers up. If a tool already copies its
+not share it. The board adds your computers up, and lists each one under your
+name, as "Computer 2" if you gave it no name. If a tool already copies its
 logs between them, that usage is counted twice: add only one of the computers.
 
 Do not copy `config.json` to another computer instead: the two would replace

@@ -82,10 +82,31 @@ test('every page has the security headers, the icon and preview tags', async () 
     assertSafe(res, path);
   }
   const join = (await get('/join')).body;
-  assert.ok(join.indexOf('You need a Windows PC') < join.indexOf('class="button"'));
+  assert.ok(join.indexOf('You need a Windows or Linux PC') < join.indexOf('class="button"'));
   for (const text of ['<b>Link</b>', 'Run anyway', 'Smart App Control', 'href="/privacy"', '-setup.exe"', '/releases/tag/']) {
     assert.ok(join.includes(text), text);
   }
+});
+
+test('the join and device pages show the Linux command', async () => {
+  const command = 'curl -fsSL https://raw.githubusercontent.com/404raishin/token-arena/main/install.sh | sh -s -- "&lt;this address&gt;"';
+  assert.ok((await get('/join')).body.includes(`${command} --name yourname</pre>`));
+  assert.ok((await get('/device')).body.includes(`${command}</pre>`));
+});
+
+test('the board page lists the computers of a member who has several', async () => {
+  const { groupId, token } = await newGroup();
+  await put(token, [row('2026-06-15', 1000)]);
+  assert.ok(!(await get(`/board/${groupId}`)).body.includes('Computers of'));
+
+  const { code } = await api('POST', '/api/devices', undefined, bearer(token));
+  const second = await api('POST', '/api/devices/join', { code });
+  await api('PUT', '/api/usage', { rows: [row('2026-06-15', 5000), row('2026-06-10', 70_000)], computer: 'laptop' }, bearer(second.token));
+  const { body } = await get(`/board/${groupId}`);
+  const list = (id) => [...panel(body, id).matchAll(/<li><span>([^·]*) · [^<]*<\/span><b>([^<]*)<\/b>/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(list('today'), [['laptop', '5K'], ['Computer 1', '1K']]);
+  assert.deepEqual(list('week'), [['laptop', '75K'], ['Computer 1', '1K']]);
+  assert.deepEqual(names(panel(body, 'today')), ['owner']);
 });
 
 test('a board preview shows no names or figures', async () => {

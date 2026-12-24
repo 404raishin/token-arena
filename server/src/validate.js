@@ -110,7 +110,8 @@ function row(r, oldest, newest) {
 // log) must not block the rest: it is skipped and counted. An unknown field
 // still refuses the whole upload.
 export function parseUpload(body, { oldest, newest }) {
-  const b = object(body, ['rows'], 'body');
+  const b = object(body, ['rows', 'computer'], 'body');
+  const computer = b.computer === undefined ? undefined : name(b.computer, 24, 'computer name');
   if (!Array.isArray(b.rows) || b.rows.length > MAX_ROWS) fail(`rows must be a list of at most ${MAX_ROWS}`);
   for (const r of b.rows) object(r, ROW_KEYS, 'row');
   const rows = new Map();
@@ -131,5 +132,5 @@ export function parseUpload(body, { oldest, newest }) {
     }
   }
   if (reason && !rows.size) fail(reason);
-  return { rows: [...rows.values()], skipped };
+  return { rows: [...rows.values()], skipped, computer };
 }

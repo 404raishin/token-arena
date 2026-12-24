@@ -1,4 +1,5 @@
 // ~/.token-arena/config.json holds the server URL and this member's token.
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -76,3 +77,23 @@ export async function writeConfig(config) {
   await writeFile(tempPath(), `${JSON.stringify(checked, null, 2)}\n`, { mode: 0o600 });
   await rename(tempPath(), configPath());
 }
+
+// What was sent last, as a hash, so that the timer does not send it again and
+// use up the server's free database quota. The app does the same. Once an hour
+// it is sent anyway: the board shows when each computer last synced.
+const sentPath = () => join(dirname(configPath()), 'last-sync.json');
+const RESEND_MS = 55 * 60 * 1000;
+const sentHash = (config, body) => createHash('sha256').update(`${config.server} ${config.token} ${body}`).digest('hex');
+
+export async function recentlySent(config, body) {
+  try {
+    const { hash, at } = JSON.parse(await readFile(sentPath(), 'utf8'));
+    const age = Date.now() - at;
+    return hash === sentHash(config, body) && age >= 0 && age < RESEND_MS;
+  } catch {
+    return false;
+  }
+}
+
+export const writeSent = (config, body) =>
+  writeFile(sentPath(), JSON.stringify({ hash: sentHash(config, body), at: Date.now() }), { mode: 0o600 });

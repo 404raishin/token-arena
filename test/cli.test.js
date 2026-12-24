@@ -447,6 +447,56 @@ test('no command prints a token, a create key or a code it should not', async ()
   }
 });
 
+test('--if-changed sends the same usage once an hour', async () => {
+  claudeLog();
+  joined();
+  replies['PUT /api/usage'] = { stored: 1, skipped: 0 };
+  const uploads = async (...args) => {
+    requests = [];
+    await ok(cli(['sync', ...args]));
+    return requests.length;
+  };
+  assert.equal(await uploads('--if-changed'), 1);
+  assert.equal(await uploads('--if-changed'), 0);
+  assert.equal(await uploads(), 1, 'a plain sync always sends');
+
+  const file = join(home, '.token-arena', 'last-sync.json');
+  const last = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify({ ...last, at: Date.now() - 60 * 60 * 1000 }));
+  assert.equal(await uploads('--if-changed'), 1, 'an hour later');
+
+  await ok(cli(['computer', ' laptop ']));
+  assert.equal(await uploads('--if-changed'), 1, 'the name is news too');
+  assert.equal(JSON.parse(requests[0].body).computer, 'laptop');
+  assert.match((await cli(['computer', '<b>'])).stderr, /1-24 letters/);
+});
+
+test('autosync sets up a systemd timer and takes it away', async () => {
+  assert.match((await cli(['autosync', 'on'])).stderr, /not in a group yet/);
+  joined();
+  if (process.platform !== 'linux') {
+    assert.match((await cli(['autosync', 'on'])).stderr, /needs Linux/);
+    return;
+  }
+  const bin = join(home, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'systemctl'), `#!/bin/sh\necho "$@" >> "${home}/calls"\n`, { mode: 0o755 });
+  writeFileSync(join(bin, 'loginctl'), '#!/bin/sh\necho Linger=no\n', { mode: 0o755 });
+  const extra = { PATH: `${bin}:${process.env.PATH}`, CODEX_HOME: '/data/50% "x"', SECRET_KEY: 'hidden' };
+  assert.match(await ok(cli(['autosync', 'on'], extra)), /every 15 minutes[^]*enable-linger/);
+
+  const units = join(home, '.config', 'systemd', 'user');
+  const service = readFileSync(join(units, 'token-arena.service'), 'utf8');
+  assert.ok(service.includes(`ExecStart="${process.execPath}" "${CLI}" sync --if-changed\n`), service);
+  assert.ok(service.includes('Environment="CODEX_HOME=/data/50%% \\"x\\""\n'), service);
+  assert.ok(!service.includes('hidden') && !service.includes(TOKEN));
+  assert.match(readFileSync(join(units, 'token-arena.timer'), 'utf8'), /OnCalendar=\*:0\/15\n/);
+  assert.match(readFileSync(join(home, 'calls'), 'utf8'), /--user enable token-arena\.timer\n--user restart token-arena\.timer\n/);
+
+  await ok(cli(['autosync', 'off'], extra));
+  assert.ok(!existsSync(join(units, 'token-arena.service')) && !existsSync(join(units, 'token-arena.timer')));
+});
+
 test('a model named by a path is cut to its file name', async () => {
   const { publicModel } = await import('../cli/src/usage.js');
   for (const path of ['C:\\Users\\x\\a.gguf', 'local/C:/Users/x/a.gguf', '/home/x/a.gguf', '~/a.gguf', 'file:///home/x/a.gguf', '[pi] /home/x/a.gguf', 'local//home/x/a.gguf', './x/a.gguf']) {

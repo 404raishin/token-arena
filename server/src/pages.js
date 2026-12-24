@@ -2,7 +2,7 @@
 // static ones. No scripts anywhere: the pages are served with a CSP that allows
 // only inline styles and data: images.
 import { html, raw } from 'hono/html';
-import { DOWNLOAD_URL, RELEASE_URL } from './release.js';
+import { DOWNLOAD_URL, INSTALL, RELEASE_URL } from './release.js';
 
 const CSS = `
 /* Same token names and values as desktop/ui/style.css. */
@@ -23,7 +23,7 @@ a { color: inherit; }
 h1 { font: 700 30px/1.2 "Segoe UI", system-ui, sans-serif; margin: 28px 0 8px; text-wrap: balance; }
 h2.head { font-size: 11px; font-weight: 400; letter-spacing: 0.06em; color: var(--muted); margin: 26px 0 6px; }
 p { text-wrap: pretty; }
-p + p, ul + p { margin-top: 8px; }
+p + p, ul + p, pre + p { margin-top: 8px; }
 .button { display: flex; align-items: center; justify-content: center; min-height: 44px; margin-top: 22px; padding: 12px; border-radius: 8px; background: var(--text); color: var(--on-strong); font-weight: 700; text-align: center; text-decoration: none; }
 .button:hover { background: var(--strong); }
 a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
@@ -32,6 +32,7 @@ a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .steps li { counter-increment: step; display: flex; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .steps li::before { content: counter(step); color: var(--muted); }
 .box { margin-top: 18px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+pre { font: inherit; white-space: pre-wrap; }
 .points { margin-left: 16px; }
 .points li { margin-top: 4px; }
 footer { display: flex; gap: 18px; margin-top: 28px; padding-top: 12px; border-top: 1px solid var(--divider); font-size: 12px; color: var(--muted); }
@@ -89,6 +90,11 @@ const warning = html`<h2 class="head">IF WINDOWS WARNS YOU</h2>
   <p>The installer is not signed, so Windows may say it protected your PC. Press <b>More info</b>, then <b>Run anyway</b>.</p>
   <p class="muted">On some PCs Smart App Control blocks it, and there is no way around that.</p>`;
 
+const linux = (options) => html`<h2 class="head">ON LINUX</h2>
+  <p>With Node 20 or newer, run this with this page's whole address in it:</p>
+  <pre class="box">${INSTALL} "&lt;this address&gt;"${options}</pre>
+  <p class="muted">It installs for your user only, uploads your usage and then syncs every 15 minutes.</p>`;
+
 export const homePage = () =>
   page(
     'Token Arena',
@@ -103,8 +109,8 @@ export const joinPage = () =>
     'Join Token Arena',
     html`<h1>You are invited</h1>
       <div class="box">
-        <p><b>You need a Windows PC.</b></p>
-        <p class="muted">On a phone or a Mac? Open this same link on a Windows PC.</p>
+        <p><b>You need a Windows or Linux PC.</b></p>
+        <p class="muted">On a phone or a Mac? Open this same link on that PC.</p>
       </div>
       ${download}
       <ol class="steps">
@@ -113,6 +119,7 @@ export const joinPage = () =>
         <li><span>Type your name and press <b>Join</b>.</span></li>
       </ol>
       ${warning}
+      ${linux(' --name yourname')}
       <h2 class="head">WHO SEES YOUR FIGURES</h2>
       <p>Everyone who has the group's board link, without signing in. The group's owner can also remove members.</p>
       <h2 class="head">WHAT IS UPLOADED</h2>
@@ -120,14 +127,14 @@ export const joinPage = () =>
       <p class="muted">Never your prompts, replies, code or project names, or the names of your work's files.</p>
       <p><a class="link" href="/privacy">Read the privacy page</a></p>`,
     '',
-    { description: 'You are invited to a token usage leaderboard. You need a Windows PC.' },
+    { description: 'You are invited to a token usage leaderboard. You need a Windows or Linux PC.' },
   );
 
 export const devicePage = () =>
   page(
     'Add a computer - Token Arena',
     html`<h1>Add this computer</h1>
-      <p class="muted">For a second Windows PC of yours. Its usage is added to your name.</p>
+      <p class="muted">For another PC of yours. Its usage is added to your name.</p>
       <ol class="steps">
         <li><span>Download Token Arena on this computer and run it.</span></li>
         <li><span>Copy this page's whole address into <b>Link</b>.</span></li>
@@ -136,11 +143,12 @@ export const devicePage = () =>
       ${download}
       <div class="box">
         <p>The link works once, for one hour. Do not send it to anyone else: whoever uses it uploads under your name and can sign out your computers.</p>
-        <p class="muted">No Windows PC in front of you? Open this link on the computer you want to add. A member can have up to 5 computers.</p>
+        <p class="muted">Not at that PC? Open this link on the computer you want to add. A member can have up to 5 computers.</p>
       </div>
       <h2 class="head">DOUBLE COUNTING</h2>
       <p>If a tool already syncs its own logs between your computers, the same usage can be counted twice.</p>
-      ${warning}`,
+      ${warning}
+      ${linux('')}`,
     '',
     { description: 'Add another computer to your Token Arena name.' },
   );
@@ -152,14 +160,14 @@ export const privacyPage = () =>
       <h2 class="head">WHAT IS UPLOADED</h2>
       <ul class="points">
         <li>For each day, tool and model: the date, tool name, model name, token counts and estimated cost.</li>
-        <li>The name you choose.</li>
+        <li>The name you choose, and a name for each of your computers if you give them one.</li>
         <li>All the history your tools still have on your computer, not only from the day you join.</li>
       </ul>
       <p>The server also notes when you last synced.</p>
       <h2 class="head">WHAT IS NOT</h2>
       <p>Prompts, replies, code, conversations, project names, and the names or folders of your files. One exception: some tools name a local model by its file path, which is cut to the model's file name before upload.</p>
       <h2 class="head">WHO CAN SEE IT</h2>
-      <p>Everyone who has the board link, without signing in: the group name and its time zone, member names, figures per tool (the last 30 days day by day), totals, estimated cost, streaks and last sync times.</p>
+      <p>Everyone who has the board link, without signing in: the group name and its time zone, member names, figures per tool (the last 30 days day by day), totals, estimated cost, streaks and last sync times. With several computers, also the totals of each, under the name you gave it or as "Computer 2".</p>
       <p>The link stays the same, so someone who once had it can still open it.</p>
       <p>The board does not show model names, but whoever runs the server can read everything stored, model names included.</p>
       <h2 class="head">WHERE IT IS STORED</h2>

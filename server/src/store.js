@@ -11,7 +11,8 @@
 //                           by = token hash of the computer that made it
 //   ta:devices:{gid}        hash  {uid}:{dev} -> {token, was}, as for members
 //   ta:gone:{uid}           {}, expires: this member was removed
-//   ta:usage:{gid}:{uid}    hash  {date}:{tool} -> [rows], synced -> {at}
+//   ta:usage:{gid}:{uid}    hash  {date}:{tool} -> [rows], synced -> {at, name}
+//                           name = what the member calls this computer, if anything
 //   ta:usage:{gid}:{uid}:{dev}   the same, for a member's other computers
 //   ta:summary:{gid}        hash  {uid} -> what the board needs, see summary.js
 //
@@ -279,7 +280,7 @@ export function createStore(redis) {
     // Replaces each uploaded day+tool as a whole, so repeat syncs never add up.
     // Days missing from the upload are kept, and days older than `replaceFrom`
     // never shrink: local logs get cleaned up. False if the member is gone.
-    async saveUsage({ gid, uid, dev, hash }, rows, { replaceFrom, today }) {
+    async saveUsage({ gid, uid, dev, hash }, rows, { replaceFrom, today, computer }) {
       const key = usageKey(gid, uid, dev);
       const fields = {};
       for (const { date, tool, ...rest } of rows) {
@@ -298,14 +299,15 @@ export function createStore(redis) {
           if (r.costUSD === 0) r.costUSD = old.find((o) => o.model === r.model)?.costUSD ?? 0;
         }
       }
-      const { synced: _, ...before } = stored;
+      const { synced: last, ...before } = stored;
       const days = { ...before, ...fields };
       const total = Object.values(days).reduce((sum, list) => sum + list.length, 0);
       if (total > MAX_STORED_ROWS) throw new Invalid('too much history for one computer');
       if (new Set(Object.keys(days).map((field) => field.slice(11))).size > MAX_TOOLS) {
         throw new Invalid('too many different tools');
       }
-      const synced = { at: new Date().toISOString() };
+      const name = computer ?? last?.name;
+      const synced = { at: new Date().toISOString(), ...(name && { name }) };
       // Most syncs change one day of hundreds, and traffic is limited too.
       const changed = Object.entries(fields).filter(([f, list]) => JSON.stringify(list) !== JSON.stringify(stored[f]));
       await redis.hset(key, { ...Object.fromEntries(changed), synced });

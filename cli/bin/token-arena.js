@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { autosyncOff, autosyncOn } from '../src/autosync.js';
 import { boardText, RANKINGS } from '../src/board.js';
-import { checkWritable, configPath, isId, oldMembership, readConfig, serverUrl, writeConfig } from '../src/config.js';
+import { checkWritable, configPath, isId, oldMembership, readConfig, recentlySent, serverUrl, writeConfig, writeSent } from '../src/config.js';
 import { clean } from '../src/text.js';
 import { collectRows } from '../src/usage.js';
 
@@ -16,6 +17,9 @@ const HELP = `token-arena: a token usage leaderboard for friend groups
   join <invite link> --name <you>      or: join <code> --server <url> --name <you>
   join <device link>   add this computer to your own membership
   sync [--dry-run]     upload your usage from every AI tool found here
+       [--if-changed]  not when the same was sent less than an hour ago
+  autosync on|off      sync every 15 minutes in the background (Linux)
+  computer <name>      what the board calls this computer, if you have several
   board [--by tokens|no-cache|cost]
                        show the leaderboard, ranked by all tokens, by tokens
                        without cache reads and writes, or by cost
@@ -39,6 +43,7 @@ const OPTIONS = {
   board: { type: 'string' },
   by: { type: 'string' },
   'dry-run': { type: 'boolean' },
+  'if-changed': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
 };
 
@@ -139,8 +144,8 @@ async function create(values) {
 
 Send friends this invite link, for the Windows app:
   ${inviteLink(server, code)}
-Without Windows, from a copy of this repository:
-  node cli/bin/token-arena.js join ${code} --server ${server} --name <name>
+On Linux they run:
+  curl -fsSL https://raw.githubusercontent.com/404raishin/token-arena/main/install.sh | sh -s -- "${inviteLink(server, code)}" --name <name>
 
 Board: ${boardUrl(config)}
 Next: ${SELF} sync`);
@@ -183,15 +188,40 @@ async function sync(values) {
   const config = dryRun ? await readConfig() : await membership();
   const rows = await collectRows(config?.timezone ?? localZone());
   // The dry run prints this very string, so it is what gets sent.
-  const body = JSON.stringify({ rows }, null, 2);
+  const body = JSON.stringify({ rows, computer: config?.computer }, null, 2);
   if (dryRun) return console.log(body);
+  if (values['if-changed'] && (await recentlySent(config, body))) return console.log('Nothing new since the last sync.');
   const { stored, skipped } = await call(config.server, '/api/usage', {
     method: 'PUT',
     headers: signedIn(config),
     body,
   });
+  await writeSent(config, body);
   const note = skipped ? ` Skipped ${skipped} with an impossible date or count.` : '';
   console.log(`Synced ${stored} rows.${note}\nBoard: ${boardUrl(config)}`);
+}
+
+async function computer(values, name) {
+  const text = name?.trim();
+  if (!text) throw new Error('usage: computer <name>');
+  // The server's rule. A name it refuses would stop every sync.
+  if (text.length > 24 || !/^[\p{L}\p{N}][\p{L}\p{M}\p{N} _.-]*$/u.test(text)) {
+    throw new Error('the name must be 1-24 letters, digits, spaces, _ . -');
+  }
+  await writeConfig({ ...(await membership()), computer: text });
+  console.log(`From the next sync the board calls this computer "${text}". Everyone with the board link can see it.`);
+}
+
+async function autosync(values, state) {
+  if (state === 'off') {
+    await autosyncOff();
+    return console.log('Automatic sync is off.');
+  }
+  if (state !== 'on') throw new Error('usage: autosync on|off');
+  await membership();
+  const lingers = await autosyncOn(fileURLToPath(import.meta.url));
+  console.log(`This computer now syncs every 15 minutes.${lingers ? '' : '\nOnly while you are logged in. To sync without that: loginctl enable-linger'}
+See how it went: journalctl --user -u token-arena`);
 }
 
 async function board(values) {
@@ -270,7 +300,7 @@ async function rename(values, name) {
 try {
   const { values, positionals } = parseArgs({ options: OPTIONS, allowPositionals: true });
   const [command, argument, ...rest] = positionals;
-  const commands = { create, join, sync, board, device, 'sign-out-others': signOutOthers, rejoin, remove, invite, rename };
+  const commands = { create, join, sync, autosync, computer, board, device, 'sign-out-others': signOutOthers, rejoin, remove, invite, rename };
   if (values.help || !Object.hasOwn(commands, command ?? '')) {
     console.log(HELP);
     process.exitCode = values.help || !command ? 0 : 1;

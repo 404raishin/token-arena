@@ -48,6 +48,11 @@ export function boardText(data, { by = 'tokens', me = '' } = {}) {
       const streak = range === 'today' && number(m.streak) > 1 ? `  ${number(m.streak)} days in a row` : '';
       // Name goes last: wide characters would break column padding.
       lines.push(`  ${String(i + 1).padStart(2)}. ${tokens} ${cost}  ${m.name}${you}${streak}`);
+      // Servers before the per-computer view send none.
+      for (const { m: c } of ranked(m.computers ?? [], (c) => c[range]?.[key])) {
+        const own = compact.format(number(c[range]?.[shown])).padStart(8);
+        lines.push(`      ${own} ${dollars(number(c[range]?.costUSD)).padStart(10)}    - ${c.name}`);
+      }
     });
   }
   return lines.join('\n');

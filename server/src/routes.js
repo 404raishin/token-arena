@@ -138,8 +138,8 @@ export function createRoutes({ redis, createKey, now = () => new Date() }) {
     const group = await store.group(who.gid);
     if (!group) return c.json({ error: 'not authorized' }, 401);
     const today = todayIn(group.timezone, now());
-    const { rows, skipped } = parseUpload(await json(c), { oldest: OLDEST_DATE, newest: addDays(today, 1) });
-    const saved = await store.saveUsage(who, rows, { replaceFrom: addDays(today, 1 - REPLACE_DAYS), today });
+    const { rows, skipped, computer } = parseUpload(await json(c), { oldest: OLDEST_DATE, newest: addDays(today, 1) });
+    const saved = await store.saveUsage(who, rows, { replaceFrom: addDays(today, 1 - REPLACE_DAYS), today, computer });
     if (!saved) return c.json({ error: 'not authorized' }, 401);
     return c.json({ stored: rows.length, skipped });
   });

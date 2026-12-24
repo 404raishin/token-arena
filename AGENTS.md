@@ -7,7 +7,8 @@ Read PLAN.md for scope and HANDOFF.md for the current state.
 - `desktop/` is the Tauri 2 app (Rust plus static HTML, CSS and JavaScript, no
   bundler). Its sync must upload exactly what the CLI does: after changing
   either, run `npm run test:desktop`.
-- Upload only date, tool, model, token counts and estimated cost. Never read
+- Upload only date, tool, model, token counts, estimated cost and the name the
+  user typed for this computer, never its host name. Never read
   credentials, edit other tools' settings or install anything globally.
 - `ccusage` stays pinned to an exact version. After bumping it, run `npm test`
   and compare `sync --dry-run` with `ccusage claude daily` on real logs. It is
