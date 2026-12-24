@@ -41,10 +41,17 @@ $('off').addEventListener('click', () => invoke('set_mini', { enabled: false }))
 window.addEventListener('storage', render);
 setInterval(render, 60_000);
 
+async function loadState() {
+  me = (await invoke('state').catch(() => null))?.name ?? '';
+  render();
+}
+
 await window.__TAURI__.event.listen('board', ({ payload }) => {
   board = payload;
   render();
 });
-me = (await invoke('state').catch(() => null))?.name ?? '';
+await window.__TAURI__.event.listen('sync', loadState);
+await window.__TAURI__.event.listen('state', loadState);
+await loadState();
 // Fetching it also sends the event above.
 if (!board) await invoke('board').catch(() => {});

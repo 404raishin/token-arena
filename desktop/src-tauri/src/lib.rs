@@ -1,6 +1,7 @@
 //! Window, tray and timer around `backend`. The web view never receives the
 //! token or the invite code.
 pub mod backend;
+mod mini;
 mod update;
 
 use backend::log;
@@ -13,9 +14,9 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, RunEvent, WindowEvent,
+    AppHandle, Emitter, Manager, RunEvent, WindowEvent, Wry,
 };
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_clipboard_manager::ClipboardExt as _;
@@ -41,6 +42,8 @@ struct App {
     /// Held while a sync runs, so the timer and the button never overlap.
     running: Mutex<()>,
     status: Mutex<Status>,
+    mini_move: Mutex<mini::PendingMove>,
+    mini_item: Mutex<Option<CheckMenuItem<Wry>>>,
 }
 
 #[derive(Serialize)]
@@ -51,6 +54,8 @@ struct View {
     name: String,
     can_invite: bool,
     autostart: bool,
+    mini: bool,
+    notify: bool,
     syncing: bool,
     last_sync: Option<u64>,
     last_error: Option<String>,
@@ -70,6 +75,8 @@ fn view(app: &AppHandle) -> Result<View, String> {
         server: config.as_ref().map(|c| backend::api::host(&c.server)).unwrap_or_default(),
         name: config.map(|c| c.name).unwrap_or_default(),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
+        mini: mini::is_enabled(app),
+        notify: mini::has_marker(app, "notify"),
         syncing: status.syncing,
         last_sync: status.last_sync,
         last_error: status.last_error,
@@ -142,16 +149,23 @@ fn show_standing(app: &AppHandle, text: Option<String>) {
     }
 }
 
-/// Reads the board for the tray text after an upload. The window reads it by
-/// itself, and so keeps the text current, while it can be seen.
+fn main_visible(app: &AppHandle) -> bool {
+    app.get_webview_window("main")
+        .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
+}
+
+fn on_board(app: &AppHandle, board: &serde_json::Value) {
+    show_standing(app, backend::standing_on(board));
+    let _ = app.emit("board", board);
+}
+
+/// Reads the board for the tray text and mini board after an upload. The main
+/// window reads it by itself while it can be seen.
 fn refresh_standing(app: &AppHandle) {
-    let seen = app
-        .get_webview_window("main")
-        .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false));
-    if !seen {
+    if !main_visible(app) {
         // A failure is not worth a message: the next upload tries again.
         if let Ok(board) = backend::board() {
-            show_standing(app, backend::standing_on(&board));
+            on_board(app, &board);
         }
     }
 }
@@ -279,6 +293,9 @@ fn join(app: AppHandle, link: String, name: String, autostart: bool) -> Result<V
     logged("join", backend::join(&link, &name))?;
     // Joining worked, so a refused startup entry is not an error.
     let _ = change_autostart(&app, autostart);
+    if mini::is_enabled(&app) {
+        let _ = logged("opening mini board", mini::open(&app));
+    }
     sync_in_background(&app);
     view(&app)
 }
@@ -292,6 +309,7 @@ fn join_again(app: AppHandle) -> Result<(), String> {
     }
     logged("leaving the group", backend::config::set_aside())?;
     *state.status.lock().unwrap() = Status::default();
+    mini::close(&app);
     show_standing(&app, None);
     Ok(())
 }
@@ -305,7 +323,7 @@ fn sync_now(app: AppHandle) -> Result<View, String> {
 #[tauri::command(async)]
 fn board(app: AppHandle) -> Result<serde_json::Value, String> {
     let board = backend::board()?;
-    show_standing(&app, backend::standing_on(&board));
+    on_board(&app, &board);
     Ok(board)
 }
 
@@ -375,11 +393,23 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
     change_autostart(&app, enabled)
 }
 
+#[tauri::command(async)]
+fn set_mini(app: AppHandle, enabled: bool) -> Result<(), String> {
+    logged("changing mini board", mini::set(&app, enabled))
+}
+
+#[tauri::command(async)]
+fn open_main(app: AppHandle) {
+    show(&app);
+}
+
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
+    let mini_item = CheckMenuItem::with_id(app, "mini", "Mini board", true, mini::is_enabled(app), None::<&str>)?;
     let now = MenuItem::with_id(app, "sync", "Sync now", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &now, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &mini_item, &now, &quit])?;
+    *app.state::<App>().mini_item.lock().unwrap() = Some(mini_item);
     TrayIconBuilder::with_id("main")
         .icon(app.default_window_icon().expect("bundled icon").clone())
         .tooltip(NAME)
@@ -387,6 +417,13 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show(app),
+            "mini" => {
+                let app = app.clone();
+                let next = !mini::is_enabled(&app);
+                thread::spawn(move || {
+                    let _ = logged("toggling mini board", mini::set(&app, next));
+                });
+            }
             "sync" => sync_in_background(app),
             "quit" => {
                 backend::usage::stop();
@@ -444,6 +481,8 @@ pub fn run() {
             open_download,
             open_log,
             set_autostart,
+            set_mini,
+            open_main,
             update::update
         ])
         .setup(|app| {
@@ -454,22 +493,33 @@ pub fn run() {
             build_tray(app.handle())?;
             #[cfg(windows)]
             restore_autostart(app.handle());
+            if mini::is_enabled(app.handle()) && matches!(backend::config::read(), Ok(Some(_))) {
+                let _ = logged("opening mini board", mini::open(app.handle()));
+            }
             if !update::starts_hidden(&std::env::args().collect::<Vec<_>>()) {
                 show(app.handle());
             }
             start_timer(app.handle().clone());
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
                 api.prevent_close();
                 let _ = window.hide();
             }
+            WindowEvent::CloseRequested { .. } if window.label() == "mini" => {
+                mini::on_close_requested(window.app_handle());
+            }
+            WindowEvent::Moved(pos) if window.label() == "mini" => {
+                mini::on_moved(window.app_handle(), pos.x, pos.y);
+            }
+            _ => {}
         })
         .build(tauri::generate_context!())
         .expect("error while running Token Arena")
-        .run(|_, event| {
+        .run(|app, event| {
             if let RunEvent::Exit = event {
+                mini::flush_move(app);
                 backend::usage::stop();
             }
         });
