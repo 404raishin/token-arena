@@ -75,8 +75,43 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
+/// What a failed connection means for someone who only sees the window.
+fn plainly(host: &str, error: &ureq::Error) -> String {
+    use std::io::ErrorKind;
+    match error {
+        ureq::Error::HostNotFound => format!("cannot find {host}. Check your internet connection"),
+        ureq::Error::Timeout(_) => format!("{host} did not answer in time. It is tried again later"),
+        ureq::Error::ConnectProxyFailed(_) | ureq::Error::InvalidProxyUrl => {
+            "the proxy set in Windows does not let the app through".to_string()
+        }
+        ureq::Error::Tls(_) | ureq::Error::Rustls(_) => {
+            format!("no safe connection to {host}. Check the date of this computer, or its antivirus")
+        }
+        ureq::Error::TooManyRedirects | ureq::Error::RedirectFailed => {
+            format!("{host} sends the app to another address. A network login page can do that")
+        }
+        // Windows reports a failed name lookup as a plain error.
+        ureq::Error::Io(e) => match e.kind() {
+            ErrorKind::ConnectionRefused => format!("{host} is not running, or something blocks the connection"),
+            ErrorKind::TimedOut => format!("{host} did not answer in time. It is tried again later"),
+            ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::UnexpectedEof => {
+                format!("the connection to {host} broke off. It is tried again later")
+            }
+            _ if matches!(e.raw_os_error(), Some(11001..=11004)) => {
+                format!("cannot find {host}. Check your internet connection")
+            }
+            _ => format!("cannot connect to {host}. Check your internet connection"),
+        },
+        _ => format!("cannot connect to {host}. Check your internet connection"),
+    }
+}
+
 fn read(server: &str, sent: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Value, String> {
-    let mut response = sent.map_err(|e| format!("cannot reach {server}: {e}"))?;
+    let mut response = sent.map_err(|e| {
+        // The window gets plain words, the log keeps the cause.
+        super::log::line(&format!("cannot reach {server}: {e}"));
+        plainly(&host(server), &e)
+    })?;
     let status = response.status();
     let data: Option<Value> = response.body_mut().read_json().ok();
     match data {
@@ -195,6 +230,36 @@ mod tests {
     fn shows_only_the_host_name() {
         assert_eq!(host("https://arena.example/sub"), "arena.example");
         assert_eq!(host("http://127.0.0.1:8787"), "127.0.0.1");
+    }
+
+    #[test]
+    fn connection_problems_are_told_plainly() {
+        use std::io::{Error, ErrorKind};
+        let lookup = Error::from_raw_os_error(11001);
+        for (error, want) in [
+            (ureq::Error::HostNotFound, "cannot find arena.example"),
+            (ureq::Error::Io(lookup), "cannot find arena.example"),
+            (ureq::Error::Io(ErrorKind::ConnectionRefused.into()), "not running"),
+            (ureq::Error::Io(ErrorKind::ConnectionReset.into()), "broke off"),
+            (ureq::Error::Io(ErrorKind::Other.into()), "cannot connect to arena.example"),
+            (ureq::Error::Tls("bad certificate"), "no safe connection"),
+            (ureq::Error::ConnectProxyFailed("407".into()), "proxy"),
+            (ureq::Error::TooManyRedirects, "another address"),
+        ] {
+            let text = read("https://arena.example", Err(error)).unwrap_err();
+            assert!(text.contains(want), "{text}");
+            assert!(!is_signed_out(&text));
+        }
+    }
+
+    #[test]
+    fn real_failures_get_the_right_words() {
+        // Nothing listens on the port a closed listener just had.
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let refused = board(&format!("http://127.0.0.1:{port}"), CODE).unwrap_err();
+        assert!(refused.contains("not running"), "{refused}");
+        let unknown = board("https://token-arena.invalid", CODE).unwrap_err();
+        assert!(unknown.contains("cannot find token-arena.invalid"), "{unknown}");
     }
 
     #[test]

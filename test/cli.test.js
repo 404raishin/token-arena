@@ -317,6 +317,18 @@ test('board ranks by tokens, tokens without cache or cost', async () => {
   assert.deepEqual(requests, []);
 });
 
+test('board marks a cost that lacks prices', async () => {
+  joined();
+  const priced = (unpriced) => ({ ...figures(1000, 10, 2), unpriced });
+  replies[`GET /api/board/${GID}`] = boardOf([
+    { name: 'bob', streak: 0, history: {}, ...always(priced(500)) },
+    { name: 'amy', streak: 0, history: {}, ...always(priced(9)) },
+  ]);
+  const out = await ok(cli(['board']));
+  assert.match(out, /\$2\.00\+  bob/);
+  assert.match(out, /\$2\.00  amy/, 'under 1% is not worth a mark');
+});
+
 test('board copes with a server older than 0.3.0', async () => {
   joined();
   const old = (tokens, costUSD) => always({ tokens, costUSD, tools: {} });

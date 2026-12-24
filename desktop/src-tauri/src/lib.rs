@@ -21,6 +21,7 @@ use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_clipboard_manager::ClipboardExt as _;
 use tauri_plugin_opener::OpenerExt as _;
 
+const NAME: &str = "Token Arena";
 const DOWNLOAD: &str = "https://github.com/404raishin/token-arena/releases/latest";
 
 #[derive(Default, Clone)]
@@ -91,7 +92,7 @@ fn ccusage() -> Result<PathBuf, String> {
 /// Runs one sync on the calling thread. Returns at once if one is running.
 fn sync(app: &AppHandle, by_hand: bool) {
     let state = app.state::<App>();
-    let _running = match state.running.try_lock() {
+    let running = match state.running.try_lock() {
         Ok(guard) => guard,
         Err(TryLockError::Poisoned(p)) => p.into_inner(),
         Err(TryLockError::WouldBlock) => return,
@@ -103,6 +104,7 @@ fn sync(app: &AppHandle, by_hand: bool) {
     }
     let _ = app.emit("sync", ());
     let result = logged("sync", ccusage().and_then(|path| backend::sync(&path, by_hand)));
+    let uploaded = matches!(result, Ok(Some(_)));
     {
         let mut status = state.status.lock().unwrap();
         status.syncing = false;
@@ -126,7 +128,32 @@ fn sync(app: &AppHandle, by_hand: bool) {
             }
         }
     }
+    drop(running);
     let _ = app.emit("sync", ());
+    if uploaded {
+        refresh_standing(app);
+    }
+}
+
+/// Hovering over the tray icon shows it. None takes it away again.
+fn show_standing(app: &AppHandle, text: Option<String>) {
+    if let Some(tray) = app.tray_by_id("main") {
+        let _ = tray.set_tooltip(Some(text.as_deref().unwrap_or(NAME)));
+    }
+}
+
+/// Reads the board for the tray text after an upload. The window reads it by
+/// itself, and so keeps the text current, while it can be seen.
+fn refresh_standing(app: &AppHandle) {
+    let seen = app
+        .get_webview_window("main")
+        .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false));
+    if !seen {
+        // A failure is not worth a message: the next upload tries again.
+        if let Ok(board) = backend::board() {
+            show_standing(app, backend::standing_on(&board));
+        }
+    }
 }
 
 /// A sync someone asked for. If it fails, the short waits start over.
@@ -265,6 +292,7 @@ fn join_again(app: AppHandle) -> Result<(), String> {
     }
     logged("leaving the group", backend::config::set_aside())?;
     *state.status.lock().unwrap() = Status::default();
+    show_standing(&app, None);
     Ok(())
 }
 
@@ -275,8 +303,10 @@ fn sync_now(app: AppHandle) -> Result<View, String> {
 }
 
 #[tauri::command(async)]
-fn board() -> Result<serde_json::Value, String> {
-    backend::board()
+fn board(app: AppHandle) -> Result<serde_json::Value, String> {
+    let board = backend::board()?;
+    show_standing(&app, backend::standing_on(&board));
+    Ok(board)
 }
 
 #[tauri::command(async)]
@@ -332,7 +362,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(app, &[&open, &now, &quit])?;
     TrayIconBuilder::with_id("main")
         .icon(app.default_window_icon().expect("bundled icon").clone())
-        .tooltip("Token Arena")
+        .tooltip(NAME)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {

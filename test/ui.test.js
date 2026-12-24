@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  counted, dayName, groupSeries, isStale, newer, parseLink, ranked, sameName, savedTools, series,
-  usableMetric, weekChange, winner, yesterday,
+  counted, dayIndex, dayName, groupSeries, habits, hasPeriod, isPartial, isStale, newer, newsOf, parseLink, ranked,
+  sameName, savedTools, series, toolsOf, usableMetric, weekChange, winner, yesterday,
 } from '../desktop/ui/logic.js';
 
 const none = new Set();
@@ -35,9 +35,53 @@ test('the way to rank falls back to tokens', () => {
 
 test('figures leave out switched-off tools and survive missing ones', () => {
   const m = { today: { tools: { claude: { tokens: 5, fresh: 2, costUSD: 1 }, codex: { tokens: 3, costUSD: 2 } } } };
-  assert.deepEqual(counted(m, 'today', none), { tokens: 8, fresh: 2, costUSD: 3 });
-  assert.deepEqual(counted(m, 'today', new Set(['claude'])), { tokens: 3, fresh: 0, costUSD: 2 });
-  assert.deepEqual(counted(m, 'week', none), { tokens: 0, fresh: 0, costUSD: 0 });
+  assert.deepEqual(counted(m, 'today', none), { tokens: 8, fresh: 2, costUSD: 3, unpriced: 0 });
+  assert.deepEqual(counted(m, 'today', new Set(['claude'])), { tokens: 3, fresh: 0, costUSD: 2, unpriced: 0 });
+  assert.deepEqual(counted(m, 'week', none), { tokens: 0, fresh: 0, costUSD: 0, unpriced: 0 });
+});
+
+test('a day of the history counts like a period', () => {
+  const m = member('a', { claude: days(10, 0), codex: days(5, 7) });
+  m.history.codex.unpriced = days(5, 0);
+  assert.deepEqual(counted(m, 28, none), { tokens: 15, fresh: 1.5, costUSD: 0.15000000000000002, unpriced: 5 });
+  assert.deepEqual(counted(m, 28, new Set(['codex'])), { tokens: 10, fresh: 1, costUSD: 0.1, unpriced: 0 });
+  assert.deepEqual(Object.keys(toolsOf(m, 29)), ['codex'], 'only tools used that day');
+  assert.deepEqual(toolsOf({ name: 'old server' }, 3), {});
+  assert.equal(winner([m, member('b', { claude: days(99, 0) })], 'tokens', none, 29), 'a');
+});
+
+test('a picked day keeps its date when the board moves on', () => {
+  assert.equal(dayIndex({ today: '2026-06-15' }, '2026-06-15'), 29);
+  assert.equal(dayIndex({ today: '2026-06-16' }, '2026-06-15'), 28);
+  assert.equal(dayIndex({ today: '2026-06-15' }, '2026-05-17'), 0);
+  for (const date of ['2026-05-16', '2026-06-16', '']) assert.equal(dayIndex({ today: '2026-06-15' }, date), -1, date);
+  assert.equal(dayIndex(null, '2026-06-15'), -1);
+});
+
+test('periods an older server does not send', () => {
+  const totals = { tools: {} };
+  assert.equal(hasPeriod({ members: [{ today: totals, yesterday: totals }] }, 'yesterday'), true);
+  assert.equal(hasPeriod({ members: [{ today: totals }] }, 'yesterday'), false);
+  assert.equal(hasPeriod({ members: [] }, 'yesterday'), true);
+  assert.equal(hasPeriod(null, 'today'), false);
+});
+
+test('a cost is marked when 1% of the tokens have no price', () => {
+  assert.equal(isPartial({ tokens: 100, unpriced: 1 }), true);
+  assert.equal(isPartial({ tokens: 101, unpriced: 1 }), false);
+  assert.equal(isPartial({ tokens: 0, unpriced: 0 }), false);
+});
+
+test('habits: active days, their average, the best day', () => {
+  assert.deepEqual(habits(days(30, 0, 10)), { active: 2, best: 30, bestDay: 27, average: 20 });
+  assert.deepEqual(habits(days()), { active: 0, best: 0, bestDay: 0, average: 0 });
+});
+
+test('update notes: only short texts, and not many', () => {
+  assert.deepEqual(newsOf({ appNotes: ['a', 5, null, ' ', 'b'] }), ['a', 'b']);
+  assert.equal(newsOf({ appNotes: Array(20).fill('x'.repeat(500)) }).length, 8);
+  assert.equal(newsOf({ appNotes: ['x'.repeat(500)] })[0].length, 160);
+  for (const board of [null, {}, { appNotes: 'text' }]) assert.deepEqual(newsOf(board), []);
 });
 
 test('ranking: highest first, then the name by plain comparison', () => {

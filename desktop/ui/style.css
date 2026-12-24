@@ -52,7 +52,7 @@ button:focus-visible, input:focus-visible, pre:focus-visible { outline: 2px soli
 .icon { width: 30px; height: 28px; padding: 0; font-size: 15px; line-height: 1; }
 
 .tabs { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
-.tabs button { height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 11px; }
+.tabs button { flex: 1 0 auto; height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 11px; }
 .tabs button[aria-pressed="true"] { background: var(--active); color: var(--text); }
 
 /* The right padding reaches into the body's, so a scrollbar never covers figures. */
@@ -88,6 +88,11 @@ main, pre, .status.error { scrollbar-width: thin; scrollbar-color: var(--thumb) 
 #chart { flex: none; padding: 0 2px; }
 .days { display: block; width: 100%; height: 44px; border-bottom: 1px solid var(--line); }
 .days path, .spark path { fill: var(--muted); }
+#chart .days { cursor: pointer; }
+.days .picked { fill: var(--orange); }
+.pick { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 4px; color: var(--muted); font-size: 11px; }
+.pick button { padding: 1px 9px; border-radius: 6px; color: var(--text); }
+.pick button[aria-disabled="true"] { color: var(--disabled); }
 .axis { display: flex; justify-content: space-between; gap: 8px; margin-top: 3px; color: var(--muted); font-size: 11px; }
 #chart-note { color: var(--text); }
 
@@ -98,10 +103,21 @@ main, pre, .status.error { scrollbar-width: thin; scrollbar-color: var(--thumb) 
 .chip[aria-pressed="false"] { background: transparent; color: var(--muted); border-style: dashed; text-decoration: line-through; }
 
 ol { list-style: none; }
-li { display: grid; grid-template-columns: 20px 1fr auto; gap: 2px 8px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--divider); }
+#members > li { display: grid; grid-template-columns: 20px 1fr auto; gap: 2px 8px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--divider); }
 .rank { color: var(--muted); }
 .who { min-width: 0; }
-.line { display: flex; gap: 6px; }
+.line { display: flex; gap: 6px; max-width: 100%; padding: 0; border: 0; border-radius: 4px; background: none; text-align: left; }
+.line:hover:enabled:not([aria-disabled="true"]) { background: none; }
+#members > li { cursor: pointer; }
+#members > li:hover .arrow { color: var(--text); }
+.arrow { flex: none; color: var(--muted); }
+.detail { grid-column: 1 / -1; margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); cursor: auto; }
+.detail p { margin-top: 6px; font-size: 11px; }
+.detail .days { height: 32px; margin-top: 10px; }
+.uses { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 3px 12px; list-style: none; font-size: 11px; }
+.use { display: contents; }
+.use .tool { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.use :not(.tool) { text-align: right; font-variant-numeric: tabular-nums; }
 .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; unicode-bidi: isolate; }
 .you { flex: none; color: var(--muted); }
 .who small { display: flex; flex-wrap: wrap; gap: 0 10px; color: var(--muted); font-size: 11px; }
@@ -111,8 +127,8 @@ li { display: grid; grid-template-columns: 20px 1fr auto; gap: 2px 8px; align-it
 .spark { flex: none; width: 90px; height: 16px; }
 .bar { flex: 1; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
 .bar i { display: block; height: 100%; width: var(--share, 0%); border-radius: 3px; background: var(--blue); }
-li:first-child .bar i { background: var(--violet); }
-li.me .bar i { background: var(--orange); }
+#members > li:first-child .bar i { background: var(--violet); }
+#members > li.me .bar i { background: var(--orange); }
 
 #join h1, #broken h1 { font: 700 22px "Segoe UI", sans-serif; margin-top: 12px; }
 form { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
@@ -133,6 +149,7 @@ input[type="checkbox"] { width: 14px; height: 14px; accent-color: var(--blue); }
 .item > :last-child { flex: none; }
 .strong { flex: none; border-color: var(--blue); }
 .list .note { padding: 0 12px 6px; font-size: 11px; }
+.news { margin: -4px 0 0 28px; color: var(--muted); font-size: 11px; }
 .confirm { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
 .confirm p { margin-bottom: 8px; }
 .confirm button { margin-right: 4px; }
@@ -159,8 +176,9 @@ footer .icon { flex: none; justify-content: center; width: auto; min-width: 30px
 @media (forced-colors: active) {
   .logo i { background: CanvasText; }
   .bar { height: 8px; border: 1px solid CanvasText; }
-  .bar i, li:first-child .bar i, li.me .bar i { forced-color-adjust: none; background: CanvasText; }
+  .bar i, #members > li:first-child .bar i, #members > li.me .bar i { forced-color-adjust: none; background: CanvasText; }
   .days path, .spark path { fill: CanvasText; }
+  .days .picked { forced-color-adjust: none; fill: Highlight; }
   .tabs button[aria-pressed="true"], .by button[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   button:disabled, button[aria-disabled="true"] { color: GrayText; }
 }

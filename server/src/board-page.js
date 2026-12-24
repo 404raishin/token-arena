@@ -1,6 +1,6 @@
 // The web board. No scripts: the periods are radio buttons, the ranking is a link.
 import { html } from 'hono/html';
-import { byMetric, METRICS, RANGES, toolLabel } from './board.js';
+import { byMetric, isPartial, METRICS, RANGES, toolLabel } from './board.js';
 import { page } from './pages.js';
 import { addDays } from './dates.js';
 import { DOWNLOAD_URL } from './release.js';
@@ -62,7 +62,7 @@ const byTool = (entries, by) =>
     .filter(([, figure]) => figure > 0)
     .sort((a, b) => b[1] - a[1]);
 
-// One path per member: it is repeated in every period.
+// One path per member. It covers 30 days, so it belongs to that period.
 function sparkline(days, format) {
   const top = Math.max(...days);
   if (!top) return '';
@@ -70,17 +70,20 @@ function sparkline(days, format) {
   return html`<svg class="spark" viewBox="0 -1 29 22" preserveAspectRatio="none" role="img" aria-label="Last 30 days, best day ${format.format(top)}"><path d="M${points.join('L')}" /></svg>`;
 }
 
+// A figure of some totals. The plus says that a cost lacks tokens without a price.
+const figure = (totals, by, format) => `${format.format(totals[by])}${by === 'costUSD' && isPartial(totals) ? '+' : ''}`;
+
 // The second figure beside the one ranked by, as in the app.
 const other = (totals, by, short) =>
   by === 'costUSD'
     ? `${(short ? compact : count).format(totals.tokens)} tokens`
-    : (short ? shortUsd : usd).format(totals.costUSD);
+    : figure(totals, 'costUSD', short ? shortUsd : usd);
 
 function panel(board, range, by, now) {
   const { name, full, short } = RANK[by];
   const ranked = [...board.members].sort(byMetric((m) => m[range.key][by]));
   const all = ranked.map((m) => m[range.key]);
-  const sum = (key) => add(all.map((t) => t[key]));
+  const sum = Object.fromEntries(['tokens', 'fresh', 'costUSD', 'unpriced'].map((key) => [key, add(all.map((t) => t[key]))]));
   const top = ranked[0]?.[range.key][by] || 0;
   const days = new Map(ranked.map((m) => [m, daily(m, by)]));
   const group = Array.from({ length: 30 }, (_, i) => add([...days.values()].map((d) => d[i])));
@@ -97,8 +100,9 @@ function panel(board, range, by, now) {
       )}
     </nav>
     <h2 class="label">${range.label.toUpperCase()} · ${name}</h2>
-    <div class="total">${full.format(sum(by))}</div>
-    <div class="muted">${other({ tokens: sum('tokens'), costUSD: sum('costUSD') }, by)}</div>
+    <div class="total">${figure(sum, by, full)}</div>
+    <div class="muted">${other(sum, by)}</div>
+    ${isPartial(sum) ? html`<div class="muted">+ no price known for ${compact.format(sum.unpriced)} tokens</div>` : ''}
     ${range.key === 'today' ? html`<div class="muted">Yesterday: ${full.format(group[YESTERDAY])}</div>` : ''}
     ${range.key === 'week' && change(group) ? html`<div class="muted">${change(group)}</div>` : ''}
     ${range.key === 'today' && group[YESTERDAY] > 0
@@ -115,14 +119,14 @@ function panel(board, range, by, now) {
         return html`<li>
           <span class="muted">${i + 1}</span>
           <div class="who">${m.name}<small>${ago(m.syncedAt, now)}${m.streak >= 2 ? html` · <span class="nowrap">${m.streak}-day streak</span>` : ''}</small></div>
-          <div class="figures">${full.format(totals[by])}<small>${other(totals, by, true)}</small>${note ? html`<small>${note}</small>` : ''}</div>
+          <div class="figures">${figure(totals, by, full)}<small>${other(totals, by, true)}</small>${note ? html`<small>${note}</small>` : ''}</div>
           <div class="bar" aria-hidden="true"><i style="width: ${share}%"></i></div>
-          ${sparkline(days.get(m), short)}
+          ${range.key === 'month' ? sparkline(days.get(m), short) : ''}
         </li>`;
       })}
     </ol>
     ${ranked.length ? '' : html`<p class="muted">No members yet.</p>`}
-    ${sum('tokens') > 0 ? '' : html`<p class="muted">No usage yet.</p>`}
+    ${sum.tokens > 0 ? '' : html`<p class="muted">No usage yet.</p>`}
   </section>`;
 }
 
@@ -157,7 +161,7 @@ const shown = RANGES.map(({ key }) => [`main:has(#pick-${key}:checked)`, key]);
 // The tabs are radio buttons, so switching needs no script.
 const BOARD_CSS = `
 .group { font-size: 24px; margin: 22px 0 14px; }
-.tabs { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.tabs { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .tabs input { position: absolute; opacity: 0; pointer-events: none; }
 .tabs label { display: inline-flex; align-items: center; justify-content: center; padding: 4px 12px; border-radius: 6px; color: var(--muted); font-size: 11px; cursor: pointer; }
 .tabs input:focus-visible + label { outline: 2px solid var(--blue); }
@@ -218,7 +222,7 @@ export function boardPage(board, { by = 'tokens', period = 'today', now = Date.n
       </div>
       ${RANGES.map((r) => panel(board, r, by, now))}
       ${chart(board, by)}
-      <p class="note">Tokens include input, output and cache; "no cache" counts input and output only. Cost is an estimate. Days follow ${board.timezone}, today is <span class="nowrap">${board.today}</span>.</p>
+      <p class="note">Tokens include input, output and cache; "no cache" counts input and output only. Cost is an estimate; a plus means that some models have no known price. Weeks start on Monday. Days follow ${board.timezone}, today is <span class="nowrap">${board.today}</span>.</p>
       <p class="note"><a class="link" href="${DOWNLOAD_URL}">Get the Windows app</a></p>`,
     BOARD_CSS,
     { description: 'A token usage leaderboard for friends.' },

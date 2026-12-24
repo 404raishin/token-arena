@@ -129,6 +129,52 @@ pub fn board() -> Result<serde_json::Value, String> {
     api::board(&config.server, &config.group_id)
 }
 
+/// Tray text for a board just read. None if this computer left the group.
+pub fn standing_on(board: &serde_json::Value) -> Option<String> {
+    Some(standing(board, &member().ok()?.name))
+}
+
+/// Windows cuts the hover text of a tray icon at 127 characters.
+const MAX_STANDING: usize = 127;
+
+/// Who is where today, over all tools. It carries the board's date, because it
+/// can stand there past midnight.
+fn standing(board: &serde_json::Value, me: &str) -> String {
+    let empty = Vec::new();
+    let members = board["members"].as_array().unwrap_or(&empty);
+    let tokens = |m: &serde_json::Value| m["today"]["tokens"].as_u64().unwrap_or(0);
+    let tidy = |name: &str| name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let named = |m: &serde_json::Value| m["name"].as_str().is_some_and(|name| tidy(name) == tidy(me));
+    let mut lines = vec![format!("Token Arena, {}", clean(board["today"].as_str().unwrap_or("?"), 10))];
+    if let Some(mine) = members.iter().find(|m| named(m)) {
+        // The same order as on the board: equal figures go by name.
+        let ahead = |m: &&serde_json::Value| {
+            tokens(m) > tokens(mine) || (tokens(m) == tokens(mine) && m["name"].as_str() < mine["name"].as_str())
+        };
+        let rank = members.iter().filter(ahead).count() + 1;
+        lines.push(format!("You: #{rank} of {}, {} tokens", members.len(), compact(tokens(mine))));
+    }
+    lines.push(format!("Group: {} tokens", compact(members.iter().map(tokens).sum())));
+    lines.join("\n").chars().take(MAX_STANDING).collect()
+}
+
+/// "950", "9.5K", "41.2M", "1.8B", like the window writes them.
+fn compact(n: u64) -> String {
+    let (mut value, mut unit) = (n as f64, "");
+    for next in ["K", "M", "B", "T"] {
+        // 999,950 would round to "1000K".
+        if value < 999.95 || (unit.is_empty() && n < 1000) {
+            break;
+        }
+        (value, unit) = (value / 1000.0, next);
+    }
+    if unit.is_empty() {
+        return n.to_string();
+    }
+    let text = format!("{value:.1}");
+    format!("{}{unit}", text.strip_suffix(".0").unwrap_or(&text))
+}
+
 pub fn board_link() -> Result<String, String> {
     let config = member()?;
     Ok(format!("{}/board/{}", config.server, config.group_id))
@@ -194,6 +240,31 @@ mod tests {
         assert_eq!(name(true, Some("owner"), "UTC").unwrap(), "owner");
         assert!(name(true, None, "UTC").is_err());
         assert!(name(false, None, "--config=x").is_err());
+    }
+
+    #[test]
+    fn large_numbers_are_short() {
+        for (n, text) in [
+            (0, "0"), (999, "999"), (1000, "1K"), (9_540, "9.5K"), (999_949, "999.9K"), (999_950, "1M"),
+            (41_200_000, "41.2M"), (1_834_915_434, "1.8B"), (u64::MAX, "18446744.1T"),
+        ] {
+            assert_eq!(compact(n), text, "{n}");
+        }
+    }
+
+    #[test]
+    fn the_tray_text_has_the_rank_and_the_group() {
+        let person = |name: &str, tokens: u64| serde_json::json!({ "name": name, "today": { "tokens": tokens } });
+        let board = serde_json::json!({
+            "today": "2026-06-15",
+            "members": [person("zoe", 5_000_000), person("bob", 41_200_000), person("amy", 5_000_000)],
+        });
+        let text = |me| standing(&board, me);
+        assert_eq!(text("bob"), "Token Arena, 2026-06-15\nYou: #1 of 3, 41.2M tokens\nGroup: 51.2M tokens");
+        assert!(text("amy").contains("#2 of 3") && text(" zoe ").contains("#3 of 3"));
+        assert_eq!(text("gone"), "Token Arena, 2026-06-15\nGroup: 51.2M tokens");
+        let odd = serde_json::json!({ "today": "x".repeat(500), "members": 5 });
+        assert!(standing(&odd, "bob").chars().count() <= MAX_STANDING);
     }
 
     #[test]

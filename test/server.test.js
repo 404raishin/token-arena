@@ -815,3 +815,72 @@ test('a removed member cannot sync or come back into the old history', async () 
   assert.equal((await member(groupId, 'Bob')).total.tokens, 0);
   assert.equal((await put(bob.token, [])).status, 401);
 });
+
+const RANGE_KEYS = ['yesterday', 'thisWeek', 'thisMonth'];
+const rangesOf = async (gid) => {
+  const m = await member(gid);
+  return RANGE_KEYS.map((key) => m[key].tokens);
+};
+
+// Each day holds its own power of ten, so a sum shows which days are in it.
+for (const [today, why, rows, want] of [
+  ['2026-06-15', 'a Monday', { '2026-06-15': 1, '2026-06-14': 10, '2026-06-01': 100, '2026-05-31': 1000 }, [10, 1, 111]],
+  ['2026-06-14', 'a Sunday', { '2026-06-14': 1, '2026-06-08': 10, '2026-06-07': 100 }, [0, 11, 111]],
+  ['2026-07-01', 'the 1st', { '2026-07-01': 1, '2026-06-30': 10, '2026-06-29': 100, '2026-06-28': 1000 }, [10, 111, 1]],
+  ['2026-05-31', 'the 31st', { '2026-05-31': 1, '2026-05-01': 10, '2026-04-30': 100 }, [0, 1, 11]],
+  ['2026-01-01', 'new year', { '2026-01-01': 1, '2025-12-31': 10, '2025-12-29': 100, '2025-12-28': 1000 }, [10, 111, 1]],
+]) {
+  test(`yesterday, this week and this month on ${today}: ${why}`, async () => {
+    setNow(`${today}T04:00:00Z`);
+    const { groupId, token } = await newGroup();
+    await put(token, Object.entries(rows).map(([date, n]) => row(date, n)));
+    assert.deepEqual(await rangesOf(groupId), want);
+  });
+}
+
+test('the new ranges follow the group zone, without a new upload', async () => {
+  setNow('2026-05-31T15:59:00Z'); // 23:59 on Sunday the 31st in Kuala Lumpur.
+  const { groupId, token } = await newGroup();
+  await put(token, [row('2026-05-31', 1), row('2026-05-30', 10), row('2026-05-01', 100)]);
+  assert.deepEqual(await rangesOf(groupId), [10, 11, 111]);
+  setNow('2026-05-31T16:00:00Z');
+  assert.deepEqual(await rangesOf(groupId), [1, 0, 0]);
+});
+
+test('tokens without a price are counted, free models are not', async () => {
+  const { groupId, token } = await newGroup();
+  await put(token, [
+    row('2026-06-15', 100, { costUSD: 2 }),
+    row('2026-06-15', 30, { model: 'mystery', costUSD: 0 }),
+    row('2026-06-15', 500, { tool: 'opencode', model: 'some-model-free', costUSD: 0 }),
+    row('2026-06-15', 500, { tool: 'opencode', model: 'vendor/model:free', costUSD: 0 }),
+    row('2026-06-15', 500, { tool: 'dsh', model: 'Local-IQ3_S.gguf', costUSD: 0 }),
+    row('2026-04-01', 7, { model: 'mystery', costUSD: 0 }),
+  ]);
+  const m = await member(groupId);
+  assert.deepEqual([m.today.tokens, m.today.unpriced, m.total.unpriced], [1630, 30, 37]);
+  assert.deepEqual([m.today.tools.claude.unpriced, m.today.tools.opencode.unpriced], [30, 0]);
+  assert.equal(m.history.claude.unpriced[29], 30);
+  assert.equal(m.history.opencode.unpriced, undefined);
+});
+
+test('a price from the other computer also ends the missing price', async () => {
+  const { groupId, token } = await newGroup();
+  const second = (await addComputer(token)).token;
+  await put(token, [row('2026-06-15', 100, { costUSD: 0 })]);
+  assert.equal((await member(groupId)).today.unpriced, 100);
+  await put(second, [row('2026-06-15', 100, { costUSD: 5 })]);
+  const { today } = await member(groupId);
+  assert.deepEqual([today.tokens, today.costUSD, today.unpriced], [100, 5, 0]);
+});
+
+test('a summary from before 0.4.0 still adds up', async () => {
+  const { groupId, token } = await newGroup();
+  await put(token, []);
+  const key = `ta:summary:${groupId}`;
+  const [uid] = Object.keys(await redis.hgetall(key));
+  const old = { at: NOON, days: { '2026-06-15': { claude: [5, 5, 1] } }, older: { claude: [7, 7, 1] }, run: { end: '2026-06-15', days: 1 } };
+  await redis.hset(key, { [uid]: old });
+  const m = await member(groupId);
+  assert.deepEqual([m.today.unpriced, m.total.tokens, m.total.unpriced], [0, 12, 0]);
+});

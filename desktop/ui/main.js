@@ -1,7 +1,7 @@
 // Everything from the server or a friend is written with textContent.
 import {
-  counted, dayName, groupSeries, hasFresh, isStale, newer, parseLink, ranked, sameName, savedTools,
-  series, usableMetric, weekChange, winner, yesterday,
+  counted, dayIndex, dayName, groupSeries, habits, hasFresh, hasPeriod, isPartial, isStale, newer, newsOf,
+  parseLink, ranked, sameName, savedTools, series, toolsOf, usableMetric, weekChange, winner, yesterday,
 } from './logic.js';
 
 const { invoke } = window.__TAURI__.core;
@@ -18,8 +18,10 @@ let loadedAt = 0; // When `board` arrived.
 let boardError = '';
 let missed = false; // The board was due while nobody could see it.
 let period = 'today';
+let pickedDay = ''; // A date of the 30 day chart. The board then shows that day.
+let openMember = ''; // Whose details are open.
 let settingsOpen = false;
-let updating = false;
+let updating = '';
 let updateFailed = false;
 let boardScroll = 0; // A hidden list forgets its scroll position.
 // Tools switched off on this screen. New tools start switched on.
@@ -35,8 +37,16 @@ const short = (by, n) => {
   if (by !== 'costUSD') return compactNumber.format(n);
   return n < 1000 ? usd.format(n) : `$${compactNumber.format(n)}`;
 };
+// A cost with a plus lacks tokens whose price is unknown.
+const figure = (by, sum, format = full) => `${format(by, sum[by])}${by === 'costUSD' && isPartial(sum) ? '+' : ''}`;
 // What stands under a figure: the cost, or the tokens when cost is on top.
-const second = (by, sum, number = count) => (by === 'costUSD' ? `${number(sum.tokens)} tokens` : usd.format(sum.costUSD));
+const second = (by, sum, number = count) =>
+  (by === 'costUSD' ? `${number(sum.tokens)} tokens` : figure('costUSD', sum));
+const unpricedText = (sum) => (isPartial(sum) ? `no price for ${compactNumber.format(sum.unpriced)} tokens` : '');
+// One tool's cost. Without any price "$0.00+" would only puzzle.
+const toolCost = (sum, format) => (isPartial(sum) && !sum.costUSD ? 'no price' : figure('costUSD', sum, format));
+const toolFigure = (by, sum) => (by === 'costUSD' ? toolCost(sum, short) : short(by, sum[by]));
+const joined = (...parts) => parts.filter(Boolean).join(' \u00b7 ');
 
 // An error text can come from a server we do not run.
 const plain = (error) => String(error).replace(/\p{Cc}+/gu, ' ').trim();
@@ -112,15 +122,37 @@ function peakText(by, days) {
 }
 
 const groupChart = barChart('days');
+// The picked day is drawn again on top, in another colour.
+groupChart.append(document.createElementNS('http://www.w3.org/2000/svg', 'path'));
+groupChart.lastChild.setAttribute('class', 'picked');
 $('chart').prepend(groupChart);
 let chartDays = null;
+
+// What the board shows: a period, or the number of the picked day.
+function shownPeriod() {
+  const day = pickedDay && period === 'month' ? dayIndex(board, pickedDay) : -1;
+  return day >= 0 ? day : period;
+}
+
+function pickDay(index) {
+  pickedDay = index < 0 ? '' : isoDay(index);
+  render();
+}
+
+function isoDay(index) {
+  return new Date(Date.parse(board.today) - (29 - index) * 86_400_000).toISOString().slice(0, 10);
+}
+
+function dayAt(event) {
+  const box = groupChart.getBoundingClientRect();
+  return Math.min(29, Math.max(0, Math.floor(((event.clientX - box.left) / box.width) * 30)));
+}
 
 // The day under the pointer, or the peak.
 function noteChart(event) {
   if (!chartDays) return;
   const by = usableMetric(savedMetric, board);
-  const box = groupChart.getBoundingClientRect();
-  const i = event ? Math.min(29, Math.max(0, Math.floor(((event.clientX - box.left) / box.width) * 30))) : -1;
+  const i = event ? dayAt(event) : -1;
   setText($('chart-note'), event ? `${historyDay(i)}: ${full(by, chartDays[i])}` : peakText(by, chartDays));
 }
 
@@ -138,6 +170,16 @@ function renderChart(by) {
   setText($('chart-from'), historyDay(0));
   setText($('chart-to'), historyDay(29));
   if (!groupChart.matches(':hover')) noteChart();
+
+  const day = shownPeriod();
+  const picked = typeof day === 'number';
+  const top = Math.max(...chartDays);
+  const height = picked && chartDays[day] > 0 ? Math.max(4, (chartDays[day] / top) * 100).toFixed(1) : 0;
+  groupChart.lastChild.setAttribute('d', height ? `M${day + 0.15} 100v-${height}h.7V100z` : '');
+  setText($('day-name'), picked ? historyDay(day) : 'press a day to see who won it');
+  $('day-none').hidden = !picked;
+  $('day-before').setAttribute('aria-disabled', String(day === 0));
+  $('day-after').setAttribute('aria-disabled', String(!picked || day === 29));
 }
 
 // One line about the time before: yesterday for TODAY, the week before for 7D.
@@ -148,6 +190,11 @@ function factText(by, stale) {
     const name = winner(board.members, by, hidden);
     const day = stale ? `${historyDay(28)}:` : 'yesterday';
     return `${day} ${full(by, yesterday(days))}${name ? ` · won by ${name}${sameName(view.name, name) ? ' (you)' : ''}` : ''}`;
+  }
+  const day = period === 'yesterday' ? 28 : shownPeriod();
+  if (typeof day === 'number') {
+    const name = winner(board.members, by, hidden, day);
+    return name ? `won by ${name}${sameName(view.name, name) ? ' (you)' : ''}` : '';
   }
   const change = period === 'week' ? weekChange(days) : null;
   if (change === null) return '';
@@ -162,17 +209,18 @@ function renderTools(by) {
   const all = new Map();
   for (const member of members) {
     for (const [id, t] of Object.entries(member.total?.tools ?? {})) {
-      if (t.tokens > 0) all.set(id, 0);
+      if (t.tokens > 0) all.set(id, { tokens: 0, fresh: 0, costUSD: 0, unpriced: 0 });
     }
   }
   for (const member of members) {
-    for (const [id, t] of Object.entries(member[period]?.tools ?? {})) {
-      if (all.has(id)) all.set(id, all.get(id) + (Number(t[by]) || 0));
+    for (const [id, t] of Object.entries(toolsOf(member, shownPeriod()))) {
+      const sum = all.get(id);
+      if (sum) for (const key of Object.keys(sum)) sum[key] += Number(t[key]) || 0;
     }
   }
   reconcile(
     $('tools'),
-    [...all].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)),
+    [...all].sort((a, b) => b[1][by] - a[1][by] || (a[0] < b[0] ? -1 : 1)),
     ([id]) => id,
     ([id]) => {
       const chip = el('button', 'chip');
@@ -185,9 +233,9 @@ function renderTools(by) {
       });
       return chip;
     },
-    (chip, [id, amount]) => {
+    (chip, [id, sum]) => {
       setText(chip.children[0], board.labels?.[id] ?? id);
-      setText(chip.children[1], short(by, amount));
+      setText(chip.children[1], toolFigure(by, sum));
       chip.setAttribute('aria-pressed', String(!hidden.has(id)));
     },
   );
@@ -196,8 +244,10 @@ function renderTools(by) {
 function createRow() {
   const row = el('li');
   const who = el('div', 'who');
-  const line = el('div', 'line');
-  line.append(el('span', 'name'), el('span', 'you', '(you)'));
+  const line = el('button', 'line');
+  line.type = 'button';
+  line.append(el('span', 'name'), el('span', 'you', '(you)'), el('span', 'arrow'));
+  line.lastChild.setAttribute('aria-hidden', 'true');
   const small = el('small');
   small.append(el('span', 'synced'), el('span', 'streak'));
   who.append(line, small);
@@ -207,8 +257,56 @@ function createRow() {
   const bar = el('div', 'bar');
   bar.append(el('i'));
   bars.append(bar, barChart('spark'));
-  row.append(el('span', 'rank'), who, figures, bars);
+  const detail = el('div', 'detail');
+  detail.append(el('ul', 'uses'), el('p', 'lacks muted'), barChart('days'), el('div', 'axis'), el('p', 'habits muted'));
+  detail.children[3].append(el('span', 'from'), el('span', 'to'));
+  row.append(el('span', 'rank'), who, figures, bars, detail);
+  // The whole row opens it. The button in it is there for the keyboard.
+  row.addEventListener('click', (event) => {
+    if (event.target.closest('.detail')) return;
+    openMember = openMember === row.dataset.key ? '' : row.dataset.key;
+    render();
+  });
   return row;
+}
+
+function createUse() {
+  const use = el('li', 'use');
+  use.append(el('span', 'tool'), el('span', 'share muted'), el('span', 'amount'), el('span', 'cost muted'));
+  return use;
+}
+
+// The tools behind a member's figure, and their last 30 days.
+function updateDetail(detail, member, by) {
+  const part = (name) => detail.querySelector(`.${name}`);
+  const all = member.shown[by];
+  const tools = Object.entries(toolsOf(member, shownPeriod()))
+    .filter(([id, t]) => !hidden.has(id) && t.tokens > 0)
+    .sort((a, b) => b[1][by] - a[1][by] || (a[0] < b[0] ? -1 : 1));
+  reconcile(part('uses'), tools, ([id]) => id, createUse, (use, [id, t]) => {
+    const name = board.labels?.[id] ?? id;
+    setText(use.children[0], name);
+    use.children[0].title = name;
+    setText(use.children[1], all > 0 ? `${Math.round((t[by] / all) * 100)}%` : '');
+    setText(use.children[2], toolFigure(by, t));
+    setText(use.children[3], by === 'costUSD' ? compactNumber.format(t.tokens) : toolCost(t));
+  });
+  const { tokens, fresh } = member.shown;
+  setText(part('lacks'), joined(
+    tokens > 0 && hasFresh(board) && `${Math.round((1 - fresh / tokens) * 100)}% of the tokens are cache`,
+    unpricedText(member.shown),
+  ) || 'No usage in this period.');
+
+  const days = series(member, by, hidden);
+  for (const name of ['days', 'axis', 'habits']) part(name).toggleAttribute('hidden', !days);
+  if (!days) return;
+  drawBars(part('days'), days, `Last 30 days: ${peakText(by, days)}`);
+  setText(part('from'), historyDay(0));
+  setText(part('to'), historyDay(29));
+  const { active, best, bestDay, average } = habits(days);
+  setText(part('habits'), active
+    ? joined(`${active} active days`, `${short(by, average)} each`, `best ${short(by, best)} on ${historyDay(bestDay)}`)
+    : 'No usage in the last 30 days.');
 }
 
 function updateRow(row, member, rank, by, top) {
@@ -223,11 +321,17 @@ function updateRow(row, member, rank, by, top) {
   setText(part('synced'), synced ? `synced ${ago(synced)}` : 'not synced yet');
   part('streak').hidden = !(member.streak >= 2);
   setText(part('streak'), member.streak >= 2 ? `${member.streak}-day streak` : '');
-  setText(part('main'), full(by, member.shown[by]));
+  setText(part('main'), figure(by, member.shown));
   setText(part('second'), second(by, member.shown, (n) => compactNumber.format(n)));
   part('bar').firstChild.style.setProperty('--share', `${top ? (member.shown[by] / top) * 100 : 0}%`);
   // The small chart covers 30 days, so it belongs to that period.
-  const days = period === 'month' ? series(member, by, hidden) : null;
+  const open = openMember === member.name;
+  row.classList.toggle('open', open);
+  part('line').setAttribute('aria-expanded', String(open));
+  setText(part('arrow'), open ? '\u25be' : '\u25b8');
+  part('detail').hidden = !open;
+  if (open) updateDetail(part('detail'), member, by);
+  const days = shownPeriod() === 'month' && !open ? series(member, by, hidden) : null;
   part('spark').toggleAttribute('hidden', !days);
   if (days) drawBars(part('spark'), days, `Last 30 days: ${peakText(by, days)}`);
 }
@@ -238,9 +342,14 @@ function renderBoard() {
   const by = usableMetric(savedMetric, board);
   const stale = isStale(board);
 
-  for (const tab of tabs) tab.setAttribute('aria-pressed', String(tab.dataset.period === period));
+  if (board && !hasPeriod(board, period)) period = 'today';
+  for (const tab of tabs) {
+    tab.setAttribute('aria-pressed', String(tab.dataset.period === period));
+    tab.hidden = !!board && !hasPeriod(board, tab.dataset.period);
+  }
   // After midnight in the group's zone an old board must not pose as today.
   setText(tabs[0], stale ? dayName(board.today).toUpperCase() : 'TODAY');
+  setText(tabs[1], stale ? dayName(board.today, -1).toUpperCase() : 'YDAY');
   for (const button of metrics) {
     button.setAttribute('aria-pressed', String(button.dataset.by === by));
     button.disabled = button.dataset.by === 'fresh' && !!board?.members.length && !hasFresh(board);
@@ -256,16 +365,16 @@ function renderBoard() {
 
   renderTools(by);
   const members = ranked(
-    (board?.members ?? []).map((m) => ({ ...m, shown: counted(m, period, hidden) })),
+    (board?.members ?? []).map((m) => ({ ...m, shown: counted(m, shownPeriod(), hidden) })),
     (m) => m.shown[by],
   );
-  const sum = { tokens: 0, fresh: 0, costUSD: 0 };
+  const sum = { tokens: 0, fresh: 0, costUSD: 0, unpriced: 0 };
   for (const m of members) for (const key of Object.keys(sum)) sum[key] += m.shown[key];
 
   setText($('group'), (board?.groupName ?? view.groupName).toUpperCase());
   $('group').title = board?.groupName ?? view.groupName;
-  setText($('total'), board ? full(by, sum[by]) : '–');
-  setText($('second'), board ? second(by, sum) : boardError ? 'not loaded' : 'loading the board...');
+  setText($('total'), board ? figure(by, sum) : '–');
+  setText($('second'), board ? joined(second(by, sum), unpricedText(sum)) : boardError ? 'not loaded' : 'loading the board...');
   const fact = factText(by, stale);
   $('fact').hidden = !fact;
   setText($('fact'), fact);
@@ -274,7 +383,7 @@ function renderBoard() {
   const top = members[0]?.shown[by] || 0;
   reconcile($('members'), members, (m) => m.name, createRow, (row, m, i) => updateRow(row, m, i + 1, by, top));
   const nothing = !!board && sum.tokens === 0;
-  const switchedOff = nothing && board.members.some((m) => counted(m, period, new Set()).tokens > 0);
+  const switchedOff = nothing && board.members.some((m) => counted(m, shownPeriod(), new Set()).tokens > 0);
   $('empty').hidden = !nothing;
   setText($('empty'), switchedOff ? 'The tools with usage are switched off above.' : 'No usage yet.');
   main.scrollTop = scroll;
@@ -315,7 +424,10 @@ function render() {
 
   const update = newer(board?.appVersion, view.version);
   $('update').hidden = !update;
-  setText($('update-version'), updating ? 'installing...' : update ? `install ${board.appVersion}` : '');
+  setText($('update-version'), updating || (update ? `install ${board.appVersion}` : ''));
+  const news = update ? newsOf(board) : [];
+  $('news').hidden = !news.length;
+  reconcile($('news'), news, (note) => note, (note) => el('li', '', note), () => {});
   $('update-page').hidden = !update || !updateFailed;
   $('invite').hidden = !view.canInvite;
   $('invite-message').hidden = !view.canInvite;
@@ -491,6 +603,7 @@ $('join-form').addEventListener('submit', async (event) => {
 for (const tab of tabs) {
   tab.addEventListener('click', () => {
     period = tab.dataset.period;
+    pickedDay = '';
     render();
   });
 }
@@ -505,6 +618,20 @@ for (const button of metrics) {
 
 groupChart.addEventListener('pointermove', noteChart);
 groupChart.addEventListener('pointerleave', () => noteChart());
+groupChart.addEventListener('click', (event) => pickDay(dayAt(event) === shownPeriod() ? -1 : dayAt(event)));
+
+// Without a picked day, "before" starts at the newest one.
+for (const [id, step] of [['day-before', -1], ['day-after', 1]]) {
+  $(id).addEventListener('click', () => {
+    if ($(id).getAttribute('aria-disabled') === 'true') return;
+    const day = shownPeriod();
+    pickDay(typeof day === 'number' ? day + step : 29);
+  });
+}
+$('day-none').addEventListener('click', () => {
+  pickDay(-1);
+  $('day-before').focus(); // The pressed button is gone.
+});
 
 $('sync').addEventListener('click', async () => {
   if ($('sync').getAttribute('aria-disabled') === 'true') return;
@@ -546,7 +673,7 @@ onPress('device', async (button) => {
   flash(button, 'copied', 'Link for your other computer copied');
 });
 onPress('update', async () => {
-  updating = true;
+  updating = 'downloading...';
   render();
   $('announce').textContent = 'Installing the update. The app restarts by itself.';
   try {
@@ -555,7 +682,7 @@ onPress('update', async () => {
     updateFailed = true;
     throw new Error(`The update failed: ${plain(error)}`);
   } finally {
-    updating = false;
+    updating = '';
     render();
   }
 });
@@ -619,6 +746,12 @@ $('close').addEventListener('click', () => appWindow.hide());
 listen('sync', async () => {
   await refresh();
   if (view && !view.syncing) await loadBoard();
+});
+// How much of the update has arrived: a percentage, null if unknown, 100 at the end.
+listen('update', ({ payload }) => {
+  if (!updating) return;
+  updating = payload === 100 ? 'installing...' : payload === null ? 'downloading...' : `downloading ${payload}%`;
+  setText($('update-version'), updating);
 });
 listen('shown', openBoard);
 listen('tauri://focus', catchUp);

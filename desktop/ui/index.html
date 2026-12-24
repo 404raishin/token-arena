@@ -9,16 +9,21 @@
 <body>
   <header data-tauri-drag-region>
     <span class="logo" data-tauri-drag-region aria-hidden="true"><i></i><i></i><i></i></span>
-    <div class="tabs" id="tabs" role="group" aria-label="Period" hidden>
-      <button type="button" data-period="today">TODAY</button>
-      <button type="button" data-period="week">7D</button>
-      <button type="button" data-period="month">30D</button>
-      <button type="button" data-period="total">TOTAL</button>
-    </div>
+    <span class="label" data-tauri-drag-region>TOKEN ARENA</span>
     <span class="spacer" data-tauri-drag-region></span>
     <button type="button" class="icon" id="minimize" aria-label="Minimize">&#8211;</button>
     <button type="button" class="icon" id="close" aria-label="Close to tray">&#215;</button>
   </header>
+
+  <div class="tabs" id="tabs" role="group" aria-label="Period" hidden>
+    <button type="button" data-period="today">TODAY</button>
+    <button type="button" data-period="yesterday" title="Yesterday">YDAY</button>
+    <button type="button" data-period="thisWeek" title="This week, since Monday">WEEK</button>
+    <button type="button" data-period="week" title="Last 7 days">7D</button>
+    <button type="button" data-period="thisMonth" title="This month">MONTH</button>
+    <button type="button" data-period="month" title="Last 30 days">30D</button>
+    <button type="button" data-period="total" title="All time">TOTAL</button>
+  </div>
 
   <!-- Outside the scrolling part, so a problem is always in sight. -->
   <div id="board-notes" hidden>
@@ -78,6 +83,12 @@
     </section>
     <section id="chart" aria-label="Group, last 30 days" hidden>
       <div class="axis"><span id="chart-from"></span><span id="chart-note"></span><span id="chart-to"></span></div>
+      <div class="pick">
+        <button type="button" id="day-before" aria-label="The day before">&#8249;</button>
+        <span id="day-name" role="status"></span>
+        <button type="button" id="day-after" aria-label="The day after">&#8250;</button>
+        <button type="button" id="day-none" hidden>all 30 days</button>
+      </div>
     </section>
     <div id="tools" role="group" aria-label="Tools counted on this screen"></div>
     <ol id="members"></ol>
@@ -87,6 +98,7 @@
   <main id="settings" hidden>
     <h1 class="label">SETTINGS</h1>
     <button type="button" class="item strong" id="update" hidden><span>Update available</span><span id="update-version"></span></button>
+    <ul class="news" id="news" aria-label="What is new" hidden></ul>
     <button type="button" class="item" id="update-page" hidden><span>Open the download page</span><span class="muted">install by hand</span></button>
 
     <h2 class="label">FRIENDS</h2>

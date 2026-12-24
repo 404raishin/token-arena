@@ -8,6 +8,11 @@ export function todayIn(timezone, now = new Date()) {
   }).format(now);
 }
 
+// Weeks start on Monday.
+export function mondayOf(date) {
+  return addDays(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7));
+}
+
 export function addDays(date, n) {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);

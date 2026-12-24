@@ -12,6 +12,8 @@ const YESTERDAY = 28;
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 const dollars = (n) => `$${n.toFixed(2)}`;
 const number = (value) => Number(value) || 0;
+// A plus: at least 1% of the tokens have no known price. Servers before 0.4.0 do not say.
+const cost = (t) => dollars(number(t?.costUSD)) + (number(t?.unpriced) > 0 && t.unpriced >= number(t.tokens) / 100 ? '+' : '');
 // Names as the server compares them: it tidies what people type.
 const plain = (name) => name.normalize('NFKC').replace(/ +/g, ' ').trim().toLowerCase();
 
@@ -43,11 +45,11 @@ export function boardText(data, { by = 'tokens', me = '' } = {}) {
     lines.push('', title);
     ranked(data.members, (m) => m[range]?.[key]).forEach(({ m }, i) => {
       const tokens = compact.format(number(m[range]?.[shown])).padStart(8);
-      const cost = dollars(number(m[range]?.costUSD)).padStart(10);
+      const money = cost(m[range]).padStart(10);
       const you = plain(m.name) === plain(me) ? ' (you)' : '';
       const streak = range === 'today' && number(m.streak) > 1 ? `  ${number(m.streak)} days in a row` : '';
       // Name goes last: wide characters would break column padding.
-      lines.push(`  ${String(i + 1).padStart(2)}. ${tokens} ${cost}  ${m.name}${you}${streak}`);
+      lines.push(`  ${String(i + 1).padStart(2)}. ${tokens} ${money}  ${m.name}${you}${streak}`);
     });
   }
   return lines.join('\n');

@@ -4,6 +4,8 @@
 export const METRICS = ['tokens', 'fresh', 'costUSD'];
 export const HISTORY_DAYS = 30;
 const YESTERDAY = HISTORY_DAYS - 2;
+// What is counted. `unpriced`: tokens whose price is unknown, from 0.4.0 on.
+const FIGURES = [...METRICS, 'unpriced'];
 
 const total = (numbers) => numbers.reduce((sum, n) => sum + n, 0);
 
@@ -26,15 +28,52 @@ export function usableMetric(saved, board) {
   return saved === 'fresh' && board && !hasFresh(board) ? 'tokens' : saved;
 }
 
+// Servers before 0.4.0 send neither yesterday nor this week and month.
+export const hasPeriod = (board, period) => !!board?.members.every((m) => m[period]);
+
+// {tool: figures} of one member. A period is a name the server totals, or the
+// number of a day in the 30 day history.
+export function toolsOf(member, period) {
+  if (typeof period === 'string') return member[period]?.tools ?? {};
+  return Object.fromEntries(
+    Object.entries(member.history ?? {})
+      .map(([id, days]) => [id, Object.fromEntries(FIGURES.map((key) => [key, Number(days[key]?.[period]) || 0]))])
+      .filter(([, figures]) => figures.tokens > 0),
+  );
+}
+
 // One member's figures for a period, counting only the switched-on tools.
 export function counted(member, period, hidden) {
-  const sum = { tokens: 0, fresh: 0, costUSD: 0 };
-  for (const [id, figures] of Object.entries(member[period]?.tools ?? {})) {
+  const sum = { tokens: 0, fresh: 0, costUSD: 0, unpriced: 0 };
+  for (const [id, figures] of Object.entries(toolsOf(member, period))) {
     if (hidden.has(id)) continue;
-    for (const key of METRICS) sum[key] += Number(figures[key]) || 0;
+    for (const key of FIGURES) sum[key] += Number(figures[key]) || 0;
   }
   return sum;
 }
+
+// Whether a cost lacks enough to say so. The same rule as on the web board.
+export const isPartial = ({ tokens, unpriced }) => unpriced > 0 && unpriced >= tokens / 100;
+
+// The place of a date in the 30 day history, or -1.
+export function dayIndex(board, date) {
+  const ago = (Date.parse(board?.today) - Date.parse(date)) / 86_400_000;
+  return ago >= 0 && ago < HISTORY_DAYS ? HISTORY_DAYS - 1 - ago : -1;
+}
+
+// What 30 days of figures say about someone.
+export function habits(days) {
+  const active = days.filter((n) => n > 0).length;
+  const best = Math.max(...days);
+  return { active, best, bestDay: days.indexOf(best), average: active ? total(days) / active : 0 };
+}
+
+// What is new in the offered version: short texts from the server.
+export const newsOf = (board) =>
+  (Array.isArray(board?.appNotes) ? board.appNotes : [])
+    .filter((note) => typeof note === 'string' && note.trim())
+    .slice(0, 8)
+    .map((note) => note.slice(0, 160));
 
 // The server tidies names up when joining, this computer keeps what was typed.
 export const sameName = (typed, stored) =>
@@ -70,9 +109,9 @@ export function weekChange(days) {
   return before > 0 ? Math.round((now / before - 1) * 100) : null;
 }
 
-// Who had the most on the day before the board's today, or null.
-export function winner(members, by, hidden) {
-  const figure = (m) => series(m, by, hidden)?.[YESTERDAY] ?? 0;
+// Who had the most on a day of the history, or null.
+export function winner(members, by, hidden, day = YESTERDAY) {
+  const figure = (m) => series(m, by, hidden)?.[day] ?? 0;
   const [first] = ranked(members, figure);
   return first && figure(first) > 0 ? first.name : null;
 }

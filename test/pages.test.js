@@ -135,6 +135,30 @@ test('a tiny drop reads 0%, not -0%', async () => {
   assert.ok(!week.includes('-0%'));
 });
 
+test('every period has a tab and a panel', async () => {
+  const { groupId, token } = await newGroup();
+  await put(token, [row('2026-06-15', 1), row('2026-06-14', 20), row('2026-06-02', 300)]);
+  const { body } = await get(`/board/${groupId}?period=thisMonth`);
+  const totals = { today: 1, yesterday: 20, thisWeek: 1, week: 21, thisMonth: 321, month: 321, total: 321 };
+  for (const [key, total] of Object.entries(totals)) {
+    assert.ok(body.includes(`<label for="pick-${key}">`), key);
+    assert.ok(panel(body, key).includes(`<div class="total">${total}</div>`), key);
+  }
+  assert.match(body, /id="pick-thisMonth"[^>]*checked/);
+});
+
+test('a cost that lacks prices has a plus and says why', async () => {
+  const { groupId, code, token } = await newGroup();
+  const pal = await api('POST', '/api/join', { code, name: 'pal' });
+  await put(token, [row('2026-06-15', 100, { costUSD: 2 }), row('2026-06-15', 5e6, { model: 'x', costUSD: 0 })]);
+  await put(pal.token, [row('2026-06-15', 100, { costUSD: 3 })]);
+  for (const by of ['tokens', 'costUSD']) {
+    const today = panel((await get(`/board/${groupId}?by=${by}`)).body, 'today');
+    assert.ok(today.includes('$5.00+<') && today.includes('$2.00+<') && today.includes('$3.00<'), by);
+    assert.ok(today.includes('+ no price known for 5M tokens'), by);
+  }
+});
+
 test('equal figures are ranked by name', async () => {
   const { groupId, code, token } = await newGroup();
   const zed = await api('POST', '/api/join', { code, name: 'Zed' });
