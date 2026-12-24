@@ -1,7 +1,6 @@
 # Handoff
 
-0.4.0 is code-complete, tested, and ready to build and release once the owner
-gives the go-ahead.
+0.4.0 is built, tested, and ready to release once the owner gives the go-ahead.
 
 ## Done
 - Live: 0.3.1 everywhere (server https://token-arena-ashen.vercel.app, GitHub
@@ -21,6 +20,9 @@ gives the go-ahead.
   (340px, 373px, 150% scaling, Windows high contrast mode, empty/1/50 members,
   long model names, old server error, 1/2/5 computers, 4-row mini board) and
   layout/edge-case issues fixed. README screenshots refreshed.
+- Built via `npm run build` in `desktop/`: `dist/Token-Arena-0.4.0-setup.exe`
+  (6.64 MiB) and `dist/latest.json` (version 0.4.0, signature verified against
+  `tauri.conf.json`, no user folder path in the binary).
 - Confirmed by use since 0.3.1: a friend's computer and real Codex usage.
 
 ## Blocked
