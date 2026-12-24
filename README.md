@@ -19,10 +19,10 @@ by tokens, by tokens without cache, or by estimated cost.
 The names and figures in the pictures are invented. `node docs/screenshots.mjs`
 takes them again after a design change.
 
-**Invited by a friend?** Open the invite link on a Windows PC. The page has the
-download and the steps.
+**Invited by a friend?** Open the invite link on a Windows or Linux PC. The page
+has the download and the steps.
 
-**Private by design:** only the name you choose, dates, tool names, model names,
+**Private by design:** only the names you choose, dates, tool names, model names,
 token counts and estimated cost leave your computer, never prompts, replies or
 code. Anyone who
 has a group's board link can see that board. Details are on the server's
@@ -31,7 +31,7 @@ has a group's board link can see that board. Details are on the server's
 | Folder | What it is |
 | --- | --- |
 | [desktop/](desktop/README.md) | Windows tray app: paste an invite link, done |
-| [cli/](cli/README.md) | Command line: creates and manages groups, and syncs on any system |
+| [cli/](cli/README.md) | Command line: creates and manages groups, and syncs on any system, by itself on Linux |
 | `server/` | Hono API and web board for Vercel with Upstash Redis |
 | `test/` | Tests |
 

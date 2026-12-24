@@ -101,6 +101,28 @@ test('several computers add up, copied logs do not', async () => {
   assert.deepEqual([...redis.data.keys()].filter((k) => k.startsWith('ta:usage')), []);
 });
 
+test('the board shows what each computer of a member used', async () => {
+  const { groupId, token } = await newGroup();
+  await put(token, [row('2026-06-15', 100), row('2026-06-14', 40), row('2026-01-01', 7)]);
+  assert.equal((await member(groupId)).computers, undefined, 'one computer needs no list');
+
+  const { code } = await api('POST', '/api/devices', undefined, bearer(token));
+  const second = await api('POST', '/api/devices/join', { code });
+  const upload = (computer, rows) => api('PUT', '/api/usage', { rows, computer }, bearer(second.token));
+  // The copied log of June 14 counts once, so the computers add up to the member.
+  assert.equal((await upload('laptop', [row('2026-06-15', 5), row('2026-06-14', 40)])).status, 200);
+  const shown = async () => {
+    const m = await member(groupId);
+    return [m.total.tokens, m.computers.map((c) => [c.name, c.today.tokens, c.week.tokens, c.total.tokens, c.total.costUSD])];
+  };
+  assert.deepEqual(await shown(), [152, [['Computer 1', 100, 140, 147, 3], ['laptop', 5, 5, 5, 1]]]);
+
+  // The Windows app sends no name: the one it has stays.
+  await put(second.token, [row('2026-06-15', 6)]);
+  assert.deepEqual((await shown())[1][1], ['laptop', 6, 6, 6, 1]);
+  assert.equal((await upload('<b>', [])).status, 400);
+});
+
 test('a member has at most five computers and can sign the others out', async () => {
   const { groupId, token } = await newGroup();
   const add = async (from) => {

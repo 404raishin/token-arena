@@ -88,6 +88,18 @@ function streak({ days, run }, today) {
   return date === run.end ? count + run.days : count;
 }
 
+const ranges = (summary, today) =>
+  RANGES.map((r) => [r.key, totals(summary, r.days && addDays(today, 1 - r.days), today)]);
+
+// A member's computers, in the order they joined. Together they make the
+// member's own figures: a copied log counts for the first one that has it.
+const computers = (summary, today) =>
+  summary.computers?.map((computer) => ({
+    name: computer.name,
+    syncedAt: computer.at,
+    ...Object.fromEntries(ranges(computer, today).map(([key, { tools: _, ...figures }]) => [key, figures])),
+  }));
+
 // `members`: [{name, summary}]
 export function buildBoard(group, members, now = new Date()) {
   const today = todayIn(group.timezone, now);
@@ -105,10 +117,10 @@ export function buildBoard(group, members, now = new Date()) {
       name,
       syncedAt: summary.at,
       streak: streak(summary, today),
-      ...Object.fromEntries(
-        RANGES.map((r) => [r.key, totals(summary, r.days && addDays(today, 1 - r.days), today)]),
-      ),
+      ...Object.fromEntries(ranges(summary, today)),
       history: history(summary, today),
+      // Missing with one computer, and until the first sync after an upgrade.
+      ...(summary.computers && { computers: computers(summary, today) }),
     })),
   };
 }

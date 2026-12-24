@@ -18,6 +18,10 @@
 - Nothing.
 
 ## Next
+- Not deployed yet: per-computer figures on the web board and in the CLI, the
+  CLI's `autosync` and `install.sh`. Deploy the server before anyone uses
+  `token-arena computer`: the old server refuses uploads that hold a name. The
+  Windows app neither shows computers nor names them yet.
 - Order for every version: publish the installer AND `dist/latest.json` in one
   GitHub release, deploy the server, push, install. The join page and the update
   button need those files first.

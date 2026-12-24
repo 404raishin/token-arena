@@ -4,6 +4,8 @@
 //   days   {date: {tool: [tokens, fresh, costUSD]}}, the recent days
 //   older  {tool: [tokens, fresh, costUSD]}, everything before them
 //   run    {end, days}: the newest unbroken run of days with usage
+//   computers  [{name, at, days, older}], only with several: the same figures
+//              per computer, under the one key `all` instead of each tool
 import { addDays } from './dates.js';
 import { rowTokens } from './validate.js';
 
@@ -32,12 +34,16 @@ export function summarize(slots, today) {
   const active = new Set();
   const seen = new Map();
   let at = null;
-  for (const { synced, ...stored } of slots) {
+  const computers = [];
+  for (const [i, { synced, ...stored }] of slots.entries()) {
     if (synced && (!at || synced.at > at)) at = synced.at;
+    const own = { name: synced?.name ?? `Computer ${i + 1}`, at: synced?.at ?? null, days: dictionary(), older: dictionary() };
+    if (synced) computers.push(own);
     for (const [field, rows] of Object.entries(stored)) {
       const date = field.slice(0, 10);
       const tool = field.slice(11);
       const f = figures(rows);
+      const ownPlace = date < recent ? own.older : (own.days[date] ??= dictionary());
       const place = date < recent ? older : (days[date] ??= dictionary());
       // The same day with the same counts on two computers is one log, copied or
       // synced by the tool itself. Its cost is the larger one: $0 only means that
@@ -47,6 +53,7 @@ export function summarize(slots, today) {
       if (f[0] > 0 && known !== undefined) {
         if (f[2] > known) {
           add(place, tool, [0, 0, f[2] - known]);
+          add(ownPlace, 'all', [0, 0, f[2] - known]);
           seen.set(same, f[2]);
         }
         continue;
@@ -54,10 +61,11 @@ export function summarize(slots, today) {
       seen.set(same, f[2]);
       if (f[0] > 0) active.add(date);
       add(place, tool, f);
+      add(ownPlace, 'all', f);
     }
   }
   let end = [...active].filter((date) => date <= today).sort().pop() ?? null;
   let length = 0;
   for (let date = end; date && active.has(date); date = addDays(date, -1)) length += 1;
-  return { at, days, older, run: { end, days: length } };
+  return { at, days, older, run: { end, days: length }, ...(computers.length > 1 && { computers }) };
 }

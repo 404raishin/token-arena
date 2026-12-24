@@ -118,6 +118,13 @@ function panel(board, range, by, now) {
           <div class="figures">${full.format(totals[by])}<small>${other(totals, by, true)}</small>${note ? html`<small>${note}</small>` : ''}</div>
           <div class="bar" aria-hidden="true"><i style="width: ${share}%"></i></div>
           ${sparkline(days.get(m), short)}
+          ${m.computers
+            ? html`<ul class="computers" aria-label="Computers of ${m.name}">
+                ${[...m.computers].sort(byMetric((c) => c[range.key][by])).map(
+                  (c) => html`<li><span>${c.name} · ${ago(c.syncedAt, now)}</span><b>${short.format(c[range.key][by])}</b></li>`,
+                )}
+              </ul>`
+            : ''}
         </li>`;
       })}
     </ol>
@@ -171,15 +178,18 @@ h2.label { font-weight: 400; }
 .breakdown { display: flex; flex-wrap: wrap; gap: 2px 18px; list-style: none; margin-top: 12px; color: var(--muted); font-size: 11px; }
 .breakdown b { color: var(--text); font-weight: 400; margin-left: 4px; font-variant-numeric: tabular-nums; }
 .members { list-style: none; margin-top: 10px; }
-.members li { display: grid; grid-template-columns: 20px minmax(0, 1fr) fit-content(58%); gap: 2px 8px; padding: 12px 0; border-bottom: 1px solid var(--divider); break-inside: avoid; }
+.members > li { display: grid; grid-template-columns: 20px minmax(0, 1fr) fit-content(58%); gap: 2px 8px; padding: 12px 0; border-bottom: 1px solid var(--divider); break-inside: avoid; }
 .figures { text-align: right; font-variant-numeric: tabular-nums; }
 small { display: block; color: var(--muted); font-size: 11px; }
 .nowrap { white-space: nowrap; }
 .bar { grid-column: 1 / -1; height: 6px; margin-top: 4px; border-radius: 3px; background: var(--track); overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: 3px; background: var(--blue); }
-.members li:first-child .bar i { background: var(--violet); }
+.members > li:first-child .bar i { background: var(--violet); }
 .spark { grid-column: 1 / -1; display: block; width: 100%; height: 18px; margin-top: 4px; }
 .spark path { fill: none; stroke: var(--muted); stroke-width: 1; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.computers { grid-column: 2 / -1; list-style: none; margin-top: 4px; color: var(--muted); font-size: 11px; }
+.computers li { display: flex; justify-content: space-between; gap: 8px; }
+.computers b { flex: none; color: var(--text); font-weight: 400; font-variant-numeric: tabular-nums; }
 .chart { margin-top: 26px; break-inside: avoid; }
 .chart svg { display: block; width: 100%; height: 72px; margin-top: 10px; border-bottom: 1px solid var(--line); }
 .chart rect { fill: var(--blue); }
@@ -194,7 +204,7 @@ ${shown.map(([when, key]) => `${when} label[for="pick-${key}"]`).join(',\n')} { 
 }
 @media (forced-colors: active) {
   .bar { border: 1px solid CanvasText; height: 8px; }
-  .bar i, .members li:first-child .bar i { forced-color-adjust: none; background: CanvasText; }
+  .bar i, .members > li:first-child .bar i { forced-color-adjust: none; background: CanvasText; }
   .spark path { stroke: CanvasText; }
   .chart rect, .chart rect:last-child { fill: CanvasText; }
   .rank a[aria-current] { forced-color-adjust: none; background: Highlight; border-color: Highlight; color: HighlightText; }

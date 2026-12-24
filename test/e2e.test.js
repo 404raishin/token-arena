@@ -278,7 +278,7 @@ test('create, join, sync twice, board matches ccusage', async () => {
     TOKEN_ARENA_CREATE_KEY: CREATE_KEY,
   });
   assert.ok(!readFileSync(join(alice, '.token-arena', 'config.json'), 'utf8').includes(CREATE_KEY));
-  const code = out.match(/join ([0-9a-f]{32})/)[1];
+  const code = out.match(/join#([0-9a-f]{32})/)[1];
 
   // A name that looks like a number must stay a string.
   await ok(bob, ['join', code, '--server', SERVER, '--name', '123']);
