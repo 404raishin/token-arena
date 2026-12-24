@@ -129,6 +129,11 @@ pub fn board() -> Result<serde_json::Value, String> {
     api::board(&config.server, &config.group_id)
 }
 
+pub fn stats() -> Result<serde_json::Value, String> {
+    let config = member()?;
+    api::stats(&config.server, &config.group_id)
+}
+
 /// Tray text for a board just read. None if this computer left the group.
 pub fn standing_on(board: &serde_json::Value) -> Option<String> {
     Some(standing(board, &member().ok()?.name))
@@ -212,6 +217,16 @@ pub fn device_link() -> Result<String, String> {
 pub fn sign_out_others() -> Result<u64, String> {
     let config = member()?;
     api::sign_out_others(&config.server, &config.token)
+}
+
+pub fn devices() -> Result<serde_json::Value, String> {
+    let config = member()?;
+    api::devices(&config.server, &config.token)
+}
+
+pub fn sign_out_one(id: &str) -> Result<(), String> {
+    let config = member()?;
+    api::sign_out_one(&config.server, &config.token, id)
 }
 
 #[cfg(test)]

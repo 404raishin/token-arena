@@ -129,11 +129,12 @@ pub fn is_signed_out(error: &str) -> bool {
     error.starts_with("server said 401:")
 }
 
-/// Servers before 0.3.0 have no routes for several computers.
+/// Servers before 0.3.0 or 0.4.0 do not have newer routes.
 fn too_old(error: String) -> String {
-    match error.ends_with(NOT_OURS) {
-        true => "this server is too old for that".to_string(),
-        false => error,
+    if error.ends_with(NOT_OURS) || error == "server said 404: page not found" {
+        "this server is too old for that".to_string()
+    } else {
+        error
     }
 }
 
@@ -166,6 +167,21 @@ pub fn sign_out_others(server: &str, token: &str) -> Result<u64, String> {
     reply["signedOut"].as_u64().ok_or_else(|| "unexpected server reply".to_string())
 }
 
+pub fn devices(server: &str, token: &str) -> Result<Value, String> {
+    let request = agent().get(format!("{server}/api/devices")).header("authorization", format!("Bearer {token}"));
+    let mut reply = read(server, request.call()).map_err(too_old)?;
+    match reply["devices"].take() {
+        list @ Value::Array(_) => Ok(list),
+        _ => Err("unexpected server reply".to_string()),
+    }
+}
+
+pub fn sign_out_one(server: &str, token: &str, id: &str) -> Result<(), String> {
+    let request =
+        agent().post(format!("{server}/api/devices/sign-out")).header("authorization", format!("Bearer {token}"));
+    read(server, request.send_json(json!({ "id": id }))).map_err(too_old).map(|_| ())
+}
+
 pub fn upload(server: &str, token: &str, body: &str) -> Result<Value, String> {
     let request = agent()
         .put(format!("{server}/api/usage"))
@@ -176,6 +192,10 @@ pub fn upload(server: &str, token: &str, body: &str) -> Result<Value, String> {
 
 pub fn board(server: &str, group_id: &str) -> Result<Value, String> {
     read(server, agent().get(format!("{server}/api/board/{group_id}")).call())
+}
+
+pub fn stats(server: &str, group_id: &str) -> Result<Value, String> {
+    read(server, agent().get(format!("{server}/api/stats/{group_id}")).call()).map_err(too_old)
 }
 
 #[cfg(test)]
@@ -193,6 +213,8 @@ mod tests {
         assert!(is_signed_out("server said 401: not authorized"));
         assert!(!is_signed_out("server said 503: 401"));
         assert_eq!(too_old(format!("server said 404: {NOT_OURS}")), "this server is too old for that");
+        assert_eq!(too_old("server said 404: page not found".into()), "this server is too old for that");
+        assert_eq!(too_old("server said 404: no such group".into()), "server said 404: no such group");
         assert_eq!(too_old("server said 429: wait".into()), "server said 429: wait");
     }
 

@@ -1,6 +1,6 @@
 //! Test driver for the app's backend without a window. Not part of the installer.
 //! Usage: driver <ccusage> payload | join <link> <name> | sync | syncs | board |
-//! invite-message | device-link | sign-out-others
+//! stats | invite-message | device-link | sign-out-others | devices | sign-out-one <id>
 use std::path::Path;
 use token_arena_lib::backend;
 
@@ -26,9 +26,12 @@ fn main() {
         [ccusage, "sync"] => backend::sync(Path::new(ccusage), true).map(|s| s.map_or(0, |s| s.stored).to_string()),
         [ccusage, "syncs"] => syncs(Path::new(ccusage)),
         [_, "board"] => backend::board().map(|b| b.to_string()),
+        [_, "stats"] => backend::stats().map(|s| s.to_string()),
         [_, "invite-message"] => backend::invite_message(),
         [_, "device-link"] => backend::device_link(),
         [_, "sign-out-others"] => backend::sign_out_others().map(|n| n.to_string()),
+        [_, "devices"] => backend::devices().map(|d| d.to_string()),
+        [_, "sign-out-one", id] => backend::sign_out_one(id).map(|()| "ok".to_string()),
         _ => Err("bad arguments".to_string()),
     };
     match result {

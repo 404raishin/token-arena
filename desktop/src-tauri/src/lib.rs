@@ -310,6 +310,11 @@ fn board(app: AppHandle) -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command(async)]
+fn stats() -> Result<serde_json::Value, String> {
+    logged("stats", backend::stats())
+}
+
+#[tauri::command(async)]
 fn preview() -> Result<String, String> {
     backend::payload(&ccusage()?)
 }
@@ -332,6 +337,16 @@ fn copy_device_link(app: AppHandle) -> Result<(), String> {
 #[tauri::command(async)]
 fn sign_out_others() -> Result<u64, String> {
     logged("signing out other computers", backend::sign_out_others())
+}
+
+#[tauri::command(async)]
+fn devices() -> Result<serde_json::Value, String> {
+    logged("devices", backend::devices())
+}
+
+#[tauri::command(async)]
+fn sign_out_one(id: String) -> Result<(), String> {
+    logged("signing out a computer", backend::sign_out_one(&id))
 }
 
 #[tauri::command(async)]
@@ -411,11 +426,14 @@ pub fn run() {
             join_again,
             sync_now,
             board,
+            stats,
             preview,
             copy_invite,
             copy_invite_message,
             copy_device_link,
             sign_out_others,
+            devices,
+            sign_out_one,
             open_board,
             open_download,
             open_log,

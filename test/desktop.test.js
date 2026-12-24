@@ -270,3 +270,29 @@ test('the timer sends an upload again only when something changed', async () => 
     child.kill();
   }
 });
+
+test('stats and per-computer sign-out work through the backend', async () => {
+  const stats = JSON.parse(await app(owner, 'stats'));
+  assert.match(stats.from, /^\d{4}-\d{2}-\d{2}$/);
+  assert.match(stats.today, /^\d{4}-\d{2}-\d{2}$/);
+  const me = stats.members.find((m) => m.name === 'owner');
+  assert.ok(me && me.models.total.length >= 2 && me.best?.tokens > 0 && me.active >= 1);
+
+  const extra = makeHome();
+  logs(extra, 500);
+  await app(extra, 'join', await app(owner, 'device-link'), 'ignored');
+  await app(extra, 'sync');
+
+  const list = JSON.parse(await app(owner, 'devices'));
+  assert.equal(list.length, 2);
+  assert.deepEqual(list.map((d) => Object.keys(d).sort()), [['current', 'id', 'syncedAt'], ['current', 'id', 'syncedAt']]);
+  assert.equal(list.filter((d) => d.current).length, 1);
+  const other = list.find((d) => !d.current);
+  assert.ok(other && other.id && other.syncedAt);
+
+  await app(owner, 'sign-out-one', other.id);
+  const after = JSON.parse(await app(owner, 'devices'));
+  assert.equal(after.length, 1);
+  assert.equal(after[0].current, true);
+  assert.match(await appError(extra, 'sync'), /401/);
+});
