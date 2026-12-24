@@ -438,7 +438,8 @@ function updateModel(item, { model, figures, members }, by) {
   setText(head.children[1], open ? '\u25be' : '\u25b8');
   setText(head.children[2], toolFigure(by, figures));
   head.setAttribute('aria-expanded', String(open));
-  setText(lead, members.length > 1 ? `most by ${members[0].name}, ${share(members[0])}` : `only ${members[0].name}`);
+  const topShare = share(members[0]);
+  setText(lead, members.length > 1 ? `most by ${members[0].name}${topShare ? `, ${topShare}` : ''}` : `only ${members[0].name}`);
   users.hidden = !open;
   if (!open) return;
   reconcile(users, members, (m) => m.name, () => {
@@ -459,6 +460,12 @@ let yearDays = [];
 function drawYear() {
   const box = $('year');
   yearDays = yearOf(stats.members, yearName);
+  const weeks = Math.ceil(yearDays.length / 7);
+  box.hidden = weeks === 0;
+  if (!weeks) {
+    noteYear();
+    return;
+  }
   const steps = levels(yearDays);
   let svg = box.firstChild;
   if (!svg) {
@@ -468,7 +475,6 @@ function drawYear() {
     svg.addEventListener('pointerleave', () => noteYear());
     box.append(svg);
   }
-  const weeks = Math.ceil(yearDays.length / 7);
   svg.setAttribute('viewBox', `0 0 ${weeks * 10} 70`);
   // One path per level is far lighter than 371 elements.
   while (svg.children.length < 5) {
@@ -492,10 +498,12 @@ function noteYear(event) {
   let text = used
     ? joined(`${used} days with usage`, `best ${short('tokens', top)} on ${yearDay(yearDays.indexOf(top))}`)
     : 'No usage in the last year.';
-  if (event) {
+  if (event && yearDays.length) {
     const area = $('year').firstChild.getBoundingClientRect();
-    const week = Math.floor(((event.clientX - area.left) / area.width) * Math.ceil(yearDays.length / 7));
-    const i = week * 7 + Math.min(6, Math.floor(((event.clientY - area.top) / area.height) * 7));
+    const weeks = Math.ceil(yearDays.length / 7);
+    const week = Math.min(weeks - 1, Math.max(0, Math.floor(((event.clientX - area.left) / area.width) * weeks)));
+    const day = Math.min(6, Math.max(0, Math.floor(((event.clientY - area.top) / area.height) * 7)));
+    const i = week * 7 + day;
     if (i >= 0 && i < yearDays.length) text = `${yearDay(i)}: ${count(yearDays[i])} tokens`;
   }
   setText($('year-note'), text);
@@ -513,7 +521,9 @@ function renderStats() {
   reconcile($('models'), most, ({ model }) => model, createModel, (item, entry) => updateModel(item, entry, by));
   $('models-more').hidden = models.length <= most.length;
   setText($('models-more'), `Show all ${models.length}`);
+  const switchedOff = !models.length && rankModels(stats.members, period, by, new Set()).length > 0;
   $('models-empty').hidden = models.length > 0;
+  setText($('models-empty'), switchedOff ? 'The tools with usage are switched off on the board.' : 'No usage in this period.');
 
   const { best, streak, active } = records(stats.members);
   const lines = [
@@ -521,6 +531,8 @@ function renderStats() {
     ['Longest streak', streak, streak && `${days(streak.streak.days)}, to ${fullDay(streak.streak.end)}`],
     ['Most active days', active, active && days(active.active)],
   ].filter(([, who]) => who);
+  $('records').hidden = lines.length === 0;
+  $('records-empty').hidden = lines.length > 0;
   reconcile($('records'), lines, ([what]) => what, () => {
     const line = el('div');
     line.append(el('dt', 'muted'), el('dd'), el('dd', 'muted'));
@@ -749,6 +761,10 @@ $('join-form').addEventListener('submit', async (event) => {
     boardError = '';
     screen = 'board';
     stats = null;
+    statsAt = 0;
+    openModel = '';
+    allModels = false;
+    yearName = '';
     $('link').value = '';
     readLink();
     render();
@@ -874,6 +890,7 @@ onPress('sign-out-yes', async () => {
   askSignOut(false);
   $('sign-out').focus();
   flash($('sign-out'), n ? `${n} signed out` : 'none found', n ? `Signed out: ${n}` : 'No other computers');
+  await loadDevices();
 });
 
 onPress('show-payload', async (button) => {
@@ -914,33 +931,38 @@ async function loadDevices() {
   $('devices').hidden = list.length < 2;
   reconcile($('devices'), list, (d) => d.id, (d) => {
     const item = el('li', 'item');
-    const side = el('span', 'side');
-    side.append(el('span', 'muted'));
-    item.append(el('span', '', d.current ? 'This computer' : 'Another computer'), side);
+    const info = el('div', 'device');
+    info.append(el('span', '', d.current ? 'This computer' : 'Another computer'), el('small', 'muted'));
+    item.append(info);
     if (!d.current) {
       const button = el('button', '', 'Sign out');
       button.type = 'button';
-      side.append(button);
+      item.append(button);
       button.addEventListener('click', () => signOutOne(d.id, button));
     }
     return item;
   }, (item, d) => {
     const at = Date.parse(d.syncedAt);
-    setText(item.children[1].firstChild, at ? `synced ${ago(at)}` : 'not synced yet');
+    setText(item.firstChild.lastChild, at ? `synced ${ago(at)}` : 'not synced yet');
   });
 }
 
 async function signOutOne(id, button) {
+  if (button.getAttribute('aria-disabled') === 'true') return;
   if (button.textContent === 'Sign out') {
     button.textContent = 'Sure?';
-    setTimeout(() => (button.textContent = 'Sign out'), 4000);
+    clearTimeout(timers.get(button));
+    timers.set(button, setTimeout(() => (button.textContent = 'Sign out'), 4000));
     return;
   }
+  clearTimeout(timers.get(button));
+  button.setAttribute('aria-disabled', 'true');
   await attempt('settings-error', async () => {
     await invoke('sign_out_one', { id });
     $('announce').textContent = 'Signed out';
     $('device').focus();
   });
+  button.removeAttribute('aria-disabled');
   await loadDevices();
 }
 
@@ -956,13 +978,16 @@ onPress('show-local', async (button) => {
     const list = el('ul', 'uses');
     for (const { id, last, tokens } of found) {
       const use = el('li', 'use');
-      use.append(el('span', 'tool', TOOLS[id] ?? id), el('span', 'amount', short('tokens', tokens)), el('span', 'muted', `last ${dayName(last)}`), el('span'));
+      use.append(el('span', 'tool', TOOLS[id] ?? id), el('span', 'amount', short('tokens', tokens)), el('span', 'muted', `last ${dayName(last)}`));
       list.append(use);
     }
     const missing = Object.keys(TOOLS).filter((id) => !found.some((f) => f.id === id)).map((id) => TOOLS[id]);
+    const note = missing.length
+      ? `Nothing found for ${missing.join(', ')}. A tool counts once it has written usage logs on this computer. If you moved its folder, set its variable for your Windows user.`
+      : 'Every tool Token Arena knows was found on this computer.';
     box.replaceChildren(
       found.length ? list : el('p', '', 'No usage found.'),
-      el('p', 'note', `Nothing found for ${missing.join(', ')}. A tool counts once it has written usage logs on this computer. If you moved its folder, set its variable for your Windows user.`),
+      el('p', 'note', note),
     );
   } catch (error) {
     box.replaceChildren();
@@ -978,6 +1003,11 @@ $('retry').addEventListener('click', async () => {
 
 $('join-again').addEventListener('click', async () => {
   await attempt('settings-error', () => invoke('join_again'));
+  stats = null;
+  statsAt = 0;
+  openModel = '';
+  allModels = false;
+  yearName = '';
   await refresh();
   if (view && !view.joined) $('link').focus();
 });

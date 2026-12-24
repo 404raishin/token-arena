@@ -9,6 +9,7 @@ import { boardPage } from '../server/src/board-page.js';
 import { buildBoard } from '../server/src/board.js';
 import { addDays } from '../server/src/dates.js';
 import { APP_VERSION } from '../server/src/release.js';
+import { firstDay } from '../server/src/stats.js';
 
 const BROWSER = process.argv[2] ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const now = new Date();
@@ -45,16 +46,84 @@ function person([name, minutes, streak, tools]) {
 
 const board = buildBoard({ name: 'Weekend builders', timezone: 'UTC' }, PEOPLE.map(person), now);
 const state = {
-  joined: true, name: 'Leo', groupName: board.groupName, server: 'https://your-server.vercel.app', version: APP_VERSION,
-  canInvite: true, autostart: true, syncing: false, signedOut: false, lastError: null, lastSync: now - 9 * 60_000,
+  joined: true, name: 'Leo', groupName: board.groupName, server: 'your-server.vercel.app', version: APP_VERSION,
+  canInvite: true, autostart: true, mini: false, notify: false, syncing: false, signedOut: false, lastError: null, lastSync: now - 9 * 60_000,
 };
+
+const MODELS = {
+  claude: ['claude-opus-4-6', 'claude-sonnet-4-5'],
+  codex: ['gpt-5.3-codex'],
+  opencode: ['deepseek-v3', 'qwen3-coder'],
+  antigravity: ['gemini-2.5-pro'],
+  gemini: ['gemini-2.5-pro'],
+};
+
+function statsFor(people) {
+  const from = firstDay(today);
+  const yearDays = Math.round((Date.parse(today) - Date.parse(from)) / 86_400_000) + 1;
+  return {
+    today,
+    from,
+    members: people.map(([name, , streak, tools]) => {
+      const list = [];
+      for (const [tool, [millions, price]] of Object.entries(tools)) {
+        const names = MODELS[tool] ?? [tool];
+        names.forEach((model, i) => {
+          const share = names.length === 1 ? 1 : i === 0 ? 0.65 : 0.35;
+          const tokens = Math.round(millions * 45e6 * share * (0.8 + 0.4 * random()));
+          list.push([tool, model, tokens, Math.round(tokens * 0.07), Math.round((tokens / 1e6) * price * 100) / 100, 0]);
+        });
+      }
+      const year = Array.from({ length: yearDays }, () => (random() < 0.72 ? Math.round(random() * 90e6) : 0));
+      const best = Math.max(...year);
+      return {
+        name,
+        models: { today: list, yesterday: list, thisWeek: list, week: list, thisMonth: list, month: list, total: list },
+        year,
+        best: { date: addDays(from, year.indexOf(best)), tokens: best },
+        streak: { days: streak, end: today },
+        active: year.filter((n) => n > 0).length,
+      };
+    }),
+  };
+}
+
+const stats = statsFor(PEOPLE);
+const devices = [
+  { id: 'd1', current: true, syncedAt: new Date(now - 9 * 60_000).toISOString() },
+  { id: 'd2', current: false, syncedAt: new Date(now - 4 * 3600_000).toISOString() },
+];
+const local_tools = [
+  { id: 'opencode', last: today, tokens: 1_680_000_000 },
+  { id: 'claude', last: today, tokens: 902_000_000 },
+];
 
 // Stands in for the Rust side of the app.
 const backend = `
-  const answers = ${JSON.stringify({ state, board })};
+  const answers = ${JSON.stringify({ state, board, stats, devices, local_tools })};
+  const listeners = {};
   window.__TAURI__ = {
-    core: { invoke: async (name) => answers[name] },
-    event: { listen: async () => {} },
+    core: {
+      invoke: async (name, args) => {
+        if (name === 'board') {
+          (listeners.board || []).forEach((fn) => fn({ payload: answers.board }));
+          return answers.board;
+        }
+        if (name === 'sign_out_one') {
+          answers.devices = answers.devices.filter((d) => d.id !== args.id);
+          return null;
+        }
+        if (name === 'set_mini') { answers.state.mini = args.enabled; return null; }
+        if (name === 'set_notify') { answers.state.notify = args.enabled; return null; }
+        return answers[name];
+      },
+    },
+    event: {
+      listen: async (name, fn) => {
+        listeners[name] = listeners[name] || [];
+        listeners[name].push(fn);
+      },
+    },
     window: { getCurrentWindow: () => ({ isVisible: async () => true, isMinimized: async () => false }) },
   };`;
 
@@ -65,7 +134,9 @@ const site = createServer((request, response) => {
   try {
     const body = path === 'web'
       ? String(boardPage(board, { period: 'month', now: now.getTime() }))
-      : path === 'index.html' ? ui(path).replace('<head>', `<head><script>${backend}</script>`) : ui(path);
+      : path === 'index.html' || path === 'mini.html'
+        ? ui(path).replace('<head>', `<head><script>${backend}</script>`)
+        : ui(path);
     response.writeHead(200, { 'content-type': `${TYPES[path.split('.')[1]] ?? 'text/html'}; charset=utf-8` }).end(body);
   } catch {
     response.writeHead(404).end();
@@ -124,6 +195,7 @@ try {
 
   await shoot('app-today.png', 'index.html', 373, 640);
   await shoot('app-30-days.png', 'index.html', 373, 640, ['[data-period=month]']);
+  await shoot('app-stats.png', 'index.html', 373, 640, ['[data-period=total]', '#stats-button']);
   await shoot('app-settings.png', 'index.html', 373, 640, ['#gear']);
   await shoot('web-board.png', 'web', 760, 700, [], true);
   await send('Browser.close');

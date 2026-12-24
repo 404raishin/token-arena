@@ -52,7 +52,7 @@ button:focus-visible, input:focus-visible, pre:focus-visible { outline: 2px soli
 .icon { width: 30px; height: 28px; padding: 0; font-size: 15px; line-height: 1; }
 
 .tabs { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
-.tabs button { flex: 1 0 auto; height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 11px; }
+.tabs button { flex: 1 0 auto; height: 24px; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 11px; }
 .tabs button[aria-pressed="true"] { background: var(--active); color: var(--text); }
 
 /* The right padding reaches into the body's, so a scrollbar never covers figures. */
@@ -157,7 +157,7 @@ input[type="checkbox"] { width: 14px; height: 14px; accent-color: var(--blue); }
 #records > div { display: contents; }
 #records dd:nth-child(2) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #records dd:last-child { text-align: right; }
-.people { display: flex; flex-wrap: wrap; gap: 4px; }
+.people { display: flex; flex-wrap: wrap; gap: 4px; max-height: 112px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
 .people .chip[aria-pressed="true"] { background: var(--active); }
 .people .chip[aria-pressed="false"] { border-style: solid; text-decoration: none; }
 #year svg { display: block; width: 100%; }
@@ -170,9 +170,11 @@ input[type="checkbox"] { width: 14px; height: 14px; accent-color: var(--blue); }
 
 #devices { display: flex; flex-direction: column; gap: 4px; list-style: none; }
 #devices .item { cursor: default; }
-.side { display: flex; align-items: center; gap: 10px; }
-.side button { padding: 1px 8px; border-radius: 6px; }
-#local .note { margin: 8px 0 0; }
+#devices .device { min-width: 0; }
+#devices .device small { display: block; color: var(--muted); font-size: 11px; }
+#devices button { padding: 2px 8px; border-radius: 6px; }
+#local .uses { grid-template-columns: minmax(0, 1fr) auto auto; }
+#local .note { margin: 8px 0 0; padding: 0; }
 #stats-button[aria-pressed="true"] { background: var(--active); }
 
 #settings h2 { margin-top: 6px; }
@@ -227,6 +229,6 @@ footer .icon { flex: none; justify-content: center; width: auto; min-width: 30px
   .level0 { fill: Canvas; stroke: GrayText; }
   .level1, .level2, .level3, .level4 { fill: CanvasText; }
   .level1 { opacity: 0.35; } .level2 { opacity: 0.55; } .level3 { opacity: 0.75; }
-  .tabs button[aria-pressed="true"], .by button[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .tabs button[aria-pressed="true"], .by button[aria-pressed="true"], .people .chip[aria-pressed="true"], #stats-button[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   button:disabled, button[aria-disabled="true"] { color: GrayText; }
 }
