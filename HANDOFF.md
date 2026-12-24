@@ -1,36 +1,33 @@
 # Handoff
 
-0.4.1 is built and tested. It waits for the owner's yes to publish.
+0.4.1 is live.
 
 ## Done
-- Live: 0.3.1 (server https://token-arena-ashen.vercel.app, GitHub release
-  `v0.3.1`, code pushed).
-- Local only, not pushed: 0.4.0 and 0.4.1. 0.4.0 will not be published, but it is
-  installed on the owner's machine. Its Stats screen says "too old" until the
-  server is deployed.
-- 0.4.1 = 0.4.0 after an audit: the mini board says how old its figures are and
-  keeps its place when switched off, names in Records are no longer cut, "1 day".
-- Tests: 124 quick, 16 end-to-end, 11 desktop, 35 Rust. Also checked in the real
-  window of a build with another identifier, against a local server: Stats, mini
-  board (place, age, Alt+F4, restart), signing out one computer by its button.
-- `dist/Token-Arena-0.4.1-setup.exe` and `dist/latest.json`.
+- Live since 2026-12-25: 0.4.1. GitHub release `v0.4.1` with the installer and
+  `latest.json`, server at https://token-arena-ashen.vercel.app, code pushed.
+- Checked live: every member's totals are the same before and after the deploy,
+  the downloads equal the local build, stats add up to the board, the list of
+  computers answers.
+- 0.4.0 was never published, but was installed on the owner's machine.
 
 ## Blocked
-- Publishing needs the owner's yes.
+- Nothing.
 
 ## Next
-- After the yes, in this order: GitHub release `v0.4.1` with the installer AND
-  `dist/latest.json`, `npx vercel@latest --prod` in `server/`, `git push`. Compare
-  the live board before and after the deploy.
-- Then press the update button on the owner's machine (0.4.0 to 0.4.1): its first
-  real update from GitHub.
+- The owner presses the update button (0.4.0 to 0.4.1): the first real update
+  from GitHub. If it fails, the reason is in the app's local log.
+- Members on 0.3.1 update by the button, older ones by hand once.
 - Owner only: a backup of the signing key (see Gotchas), a code signing
   certificate, the Vercel firewall rule in README.md, npm for the CLI.
+- Not decided by the owner, so not built: Discord status, images to share,
+  "is my subscription worth it".
 - Not confirmed: a Windows notification really appearing, the tray menu's Quit by
   a real mouse click, dragging the mini board by mouse, autostart after a Windows
   restart, a Windows proxy, macOS and Linux, a screen reader.
 
 ## Gotchas
+- Stats show 30 models per member and period at most, so with more models their
+  sum is a little below the total.
 - Order for every version: publish the installer AND `dist/latest.json` in one
   GitHub release, deploy the server, push, install.
 - Updates are signed with `~/.tauri/token-arena.key` on the owner's machine. It
