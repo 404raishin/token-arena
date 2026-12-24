@@ -14,10 +14,12 @@
 //   ta:usage:{gid}:{uid}    hash  {date}:{tool} -> [rows], synced -> {at}
 //   ta:usage:{gid}:{uid}:{dev}   the same, for a member's other computers
 //   ta:summary:{gid}        hash  {uid} -> what the board needs, see summary.js
+//   ta:stats:{gid}          {today, members: {uid: see stats.js}}, expires
 //
 // A member's first computer has no `dev`. Tokens without `v` were made before
 // 0.2.2, when the member did not store the token's hash.
 import { createHash, randomBytes } from 'node:crypto';
+import { memberStats } from './stats.js';
 import { summarize } from './summary.js';
 import { Invalid, rowTokens, tidyName } from './validate.js';
 
@@ -28,6 +30,8 @@ export const MAX_MEMBERS = 50;
 // Computers that can sync now, and all that ever did.
 export const MAX_COMPUTERS = 5;
 const MAX_SLOTS = 20;
+// What a member's first computer is called outside, where it needs a name.
+const FIRST = 'first';
 // Per computer. Years of heavy use stay far below it.
 export const MAX_STORED_ROWS = 20_000;
 const NAME_TAKEN =
@@ -36,6 +40,8 @@ const NAME_TAKEN =
 export const MAX_TOOLS = 50;
 const REJOIN_SECONDS = 7 * 24 * 60 * 60;
 const DEVICE_SECONDS = 60 * 60;
+// Stats read every stored row of the group, so many readers share one result.
+const STATS_SECONDS = 10 * 60;
 // Far longer than any request takes.
 const GONE_SECONDS = 60 * 60;
 
@@ -43,6 +49,7 @@ const groupKey = (gid) => `ta:group:${gid}`;
 const membersKey = (gid) => `ta:members:${gid}`;
 const devicesKey = (gid) => `ta:devices:${gid}`;
 const summaryKey = (gid) => `ta:summary:${gid}`;
+const statsKey = (gid) => `ta:stats:${gid}`;
 const usageKey = (gid, uid, dev) => `ta:usage:${gid}:${uid}${dev ? `:${dev}` : ''}`;
 const tokenKey = (hash) => `ta:token:${hash}`;
 const inviteKey = (hash) => `ta:invite:${hash}`;
@@ -135,13 +142,29 @@ export function createStore(redis) {
     return { token, name };
   };
 
+  // The stored usage of these computers of a member.
+  const slotsOf = (gid, uid, devs, known = {}) =>
+    Promise.all(devs.map(async (dev) => known[dev] ?? (await redis.hgetall(usageKey(gid, uid, dev))) ?? {}));
+
   // Works out the member's line on the board from everything stored for them.
-  const makeSummary = async (gid, uid, today, known = {}) => {
+  const makeSummary = async (gid, uid, today, known) => {
     const devs = ['', ...(await devicesOf(gid, uid)).map(({ dev }) => dev)];
-    const slots = await Promise.all(
-      devs.map(async (dev) => known[dev] ?? (await redis.hgetall(usageKey(gid, uid, dev))) ?? {}),
-    );
-    return summarize(slots, today);
+    return summarize(await slotsOf(gid, uid, devs, known), today);
+  };
+
+  // Ends the access of these places. What they uploaded stays.
+  const signOut = async (gid, uid, { member, devices }) => {
+    const [field, current] = (member && (await findMember(gid, uid))) || [];
+    const tokens = devices.map(({ token }) => token);
+    if (devices.length) {
+      await redis.hset(devicesKey(gid), Object.fromEntries(devices.map((d) => [d.field, { token: null, was: d.token }])));
+    }
+    if (current?.token) {
+      tokens.push(current.token);
+      await redis.hset(membersKey(gid), { [field]: { ...current, token: null, was: current.token } });
+    }
+    if (tokens.length) await redis.del(...tokens.map(tokenKey));
+    return tokens.length;
   };
 
   return {
@@ -244,19 +267,37 @@ export function createStore(redis) {
 
     // Only the calling computer keeps its access. What the others uploaded stays.
     async signOutOthers({ gid, uid, dev }) {
-      const [field, member] = (await findMember(gid, uid)) ?? [];
-      if (!member) return 0;
-      const others = (await devicesOf(gid, uid)).filter((d) => d.token && d.dev !== dev);
-      const tokens = others.map(({ token }) => token);
-      if (others.length) {
-        await redis.hset(devicesKey(gid), Object.fromEntries(others.map((d) => [d.field, { token: null, was: d.token }])));
-      }
-      if (dev && member.token) {
-        tokens.push(member.token);
-        await redis.hset(membersKey(gid), { [field]: { ...member, token: null, was: member.token } });
-      }
-      if (tokens.length) await redis.del(...tokens.map(tokenKey));
-      return (await wasRemoved({ gid, uid, dev })) ? 0 : tokens.length;
+      if (!(await findMember(gid, uid))) return 0;
+      const devices = (await devicesOf(gid, uid)).filter((d) => d.token && d.dev !== dev);
+      const count = await signOut(gid, uid, { member: !!dev, devices });
+      return (await wasRemoved({ gid, uid, dev })) ? 0 : count;
+    },
+
+    // The computers that can sync, the calling one first, then the newest sync.
+    // Their names are not known here: nobody uploads them.
+    async devices({ gid, uid, dev = '' }) {
+      const [, member] = (await findMember(gid, uid)) ?? [];
+      if (!member) return [];
+      const places = [
+        ...(member.token === null ? [] : [{ dev: '' }]),
+        ...(await devicesOf(gid, uid)).filter(({ token }) => token),
+      ];
+      const list = await Promise.all(
+        places.map(async (place) => ({
+          id: place.dev || FIRST,
+          current: place.dev === dev,
+          syncedAt: (await redis.hget(usageKey(gid, uid, place.dev), 'synced'))?.at ?? null,
+        })),
+      );
+      return list.sort((a, b) => b.current - a.current || ((a.syncedAt ?? '') < (b.syncedAt ?? '') ? 1 : -1));
+    },
+
+    // One other computer. False if it is this one, or not there any more.
+    async signOutOne({ gid, uid, dev = '' }, id) {
+      if (id === (dev || FIRST)) return false;
+      const devices = (await devicesOf(gid, uid)).filter((d) => d.token && d.dev === id);
+      const count = await signOut(gid, uid, { member: id === FIRST, devices });
+      return !(await wasRemoved({ gid, uid, dev })) && count > 0;
     },
 
     async auth(token) {
@@ -312,6 +353,33 @@ export function createStore(redis) {
       const summary = await makeSummary(gid, uid, today, { [dev ?? '']: { ...days, synced } });
       await redis.hset(summaryKey(gid), { [uid]: summary });
       return !(await wasRemoved({ gid, uid, dev, hash }));
+    },
+
+    // Members' names come from the live list, so someone who was removed or
+    // renamed does not stay in the kept result.
+    async stats(gid, today) {
+      const [group, members, kept] = await Promise.all([
+        redis.get(groupKey(gid)),
+        redis.hgetall(membersKey(gid)),
+        redis.get(statsKey(gid)),
+      ]);
+      if (!group) return null;
+      const list = Object.values(members ?? {});
+      const day = today(group.timezone);
+      let stats = kept?.today === day ? kept.members : null;
+      if (!stats) {
+        const devices = Object.keys((await redis.hgetall(devicesKey(gid))) ?? {});
+        const one = async ({ uid }) => {
+          const devs = ['', ...devices.filter((f) => f.startsWith(`${uid}:`)).map((f) => f.slice(uid.length + 1))];
+          return [uid, memberStats(await slotsOf(gid, uid, devs), day)];
+        };
+        stats = Object.fromEntries(await Promise.all(list.map(one)));
+        await redis.set(statsKey(gid), { today: day, members: stats }, { ex: STATS_SECONDS });
+      }
+      return {
+        today: day,
+        members: list.filter(({ uid }) => stats[uid]).map(({ uid, name }) => ({ name, ...stats[uid] })),
+      };
     },
 
     // Three commands, whatever the size of the group.

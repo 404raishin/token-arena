@@ -21,7 +21,8 @@ const add = (into, tool, figures) => {
 // These cost nothing: their $0 is right.
 const FREE = /[-:]free$|\.gguf$/i;
 
-const figures = (rows) => {
+// [tokens, fresh, costUSD, unpriced] of some rows.
+export const figures = (rows) => {
   const sum = [0, 0, 0, 0];
   for (const r of rows) {
     const tokens = rowTokens(r);
@@ -36,38 +37,35 @@ const figures = (rows) => {
 // Null prototypes: a tool may be called "constructor".
 const dictionary = () => Object.create(null);
 
-// `slots`: the stored usage of each of the member's computers.
+// The stored usage of all the member's computers as [{date, tool, rows, sum}].
+// The same day with the same counts on two computers is one log, copied or
+// synced by the tool itself. The copy with the larger cost stays: $0 only means
+// that one of them could not download the prices.
+export function merge(slots) {
+  const entries = new Map();
+  for (const { synced: _, ...stored } of slots) {
+    for (const [field, rows] of Object.entries(stored)) {
+      const same = JSON.stringify([field, rows.map(({ costUSD, ...r }) => Object.entries(r).sort().join()).sort()]);
+      const sum = figures(rows);
+      const known = entries.get(same);
+      if (!known || sum[2] > known.sum[2]) {
+        entries.set(same, { date: field.slice(0, 10), tool: field.slice(11), rows, sum });
+      }
+    }
+  }
+  return [...entries.values()];
+}
+
 export function summarize(slots, today) {
   const recent = addDays(today, 1 - RECENT_DAYS);
   const days = dictionary();
   const older = dictionary();
   const active = new Set();
-  const seen = new Map();
-  let at = null;
-  for (const { synced, ...stored } of slots) {
-    if (synced && (!at || synced.at > at)) at = synced.at;
-    for (const [field, rows] of Object.entries(stored)) {
-      const date = field.slice(0, 10);
-      const tool = field.slice(11);
-      const f = figures(rows);
-      const place = date < recent ? older : (days[date] ??= dictionary());
-      // The same day with the same counts on two computers is one log, copied or
-      // synced by the tool itself. Its cost is the larger one: $0 only means that
-      // one of them could not download the prices.
-      const same = JSON.stringify([field, rows.map(({ costUSD: _, ...r }) => Object.entries(r).sort().join()).sort()]);
-      const known = seen.get(same);
-      if (f[0] > 0 && known) {
-        if (f[2] > known[2]) {
-          add(place, tool, [0, 0, f[2] - known[2], f[3] - known[3]]);
-          seen.set(same, f);
-        }
-        continue;
-      }
-      seen.set(same, f);
-      if (f[0] > 0) active.add(date);
-      add(place, tool, f);
-    }
+  for (const { date, tool, sum } of merge(slots)) {
+    if (sum[0] > 0) active.add(date);
+    add(date < recent ? older : (days[date] ??= dictionary()), tool, sum);
   }
+  const at = slots.reduce((newest, { synced }) => (synced && (!newest || synced.at > newest) ? synced.at : newest), null);
   let end = [...active].filter((date) => date <= today).sort().pop() ?? null;
   let length = 0;
   for (let date = end; date && active.has(date); date = addDays(date, -1)) length += 1;

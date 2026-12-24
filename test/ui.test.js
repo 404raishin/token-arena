@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   counted, dayIndex, dayName, groupSeries, habits, hasPeriod, isPartial, isStale, newer, newsOf, parseLink, ranked,
-  sameName, savedTools, series, toolsOf, usableMetric, weekChange, winner, yesterday,
+  levels, rankModels, records, sameName, savedTools, series, TOOLS, toolsOf, usableMetric, weekChange, winner, yearOf, yesterday,
 } from '../desktop/ui/logic.js';
+import { LABELS } from '../server/src/board.js';
 
 const none = new Set();
 const CODE = '0123456789abcdef0123456789abcdef';
@@ -181,4 +182,41 @@ test('links that must not be used', () => {
     const result = parseLink(link);
     assert.ok(result.problem && !result.kind && !result.host, link);
   }
+});
+
+test('the app and the server name the same tools', () => {
+  assert.deepEqual(TOOLS, Object.fromEntries(LABELS));
+});
+
+test('models: one line for all tools, its users by the chosen figure', () => {
+  const members = [
+    { name: 'a', models: { week: [['claude', 'opus', 100, 5, 9, 0], ['opencode', 'opus', 50, 50, 0, 50]] } },
+    { name: 'b', models: { week: [['claude', 'opus', 120, 9, 2, 0], ['codex', 'gpt', 400, 1, 1, 0]] } },
+    { name: 'c' },
+  ];
+  const by = (metric, hidden = none) =>
+    rankModels(members, 'week', metric, hidden).map((m) => [m.model, m.figures[metric], ...m.members.map((u) => u.name)]);
+  assert.deepEqual(by('tokens'), [['gpt', 400, 'b'], ['opus', 270, 'a', 'b']]);
+  assert.deepEqual(by('costUSD'), [['opus', 11, 'a', 'b'], ['gpt', 1, 'b']]);
+  assert.deepEqual(by('tokens', new Set(['opencode', 'codex'])), [['opus', 220, 'b', 'a']]);
+  assert.equal(rankModels(members, 'week', 'tokens', none)[1].figures.unpriced, 50);
+  assert.deepEqual(rankModels(members, 'today', 'tokens', none), []);
+});
+
+test('records go to the highest, equal ones by name', () => {
+  const of = (name, tokens, run, active) => ({ name, best: tokens && { tokens }, streak: run && { days: run }, active });
+  const held = records([of('b', 5, 3, 9), of('a', 7, 3, 2), of('new', null, null, 0)]);
+  assert.deepEqual([held.best.name, held.streak.name, held.active.name], ['a', 'a', 'b']);
+  assert.deepEqual(records([of('new', null, null, 0)]), { best: null, streak: null, active: null });
+  assert.deepEqual(records([]), { best: null, streak: null, active: null });
+});
+
+test('the year adds members up and shades days by quarters', () => {
+  const members = [{ name: 'a', year: [1, 0, 3] }, { name: 'b', year: [10, 0, 0] }];
+  assert.deepEqual(yearOf(members, ''), [11, 0, 3]);
+  assert.deepEqual(yearOf(members, 'a'), [1, 0, 3]);
+  assert.deepEqual(yearOf([], ''), []);
+  assert.deepEqual(levels([0, 1, 2, 3, 4]), [0, 1, 2, 3, 4]);
+  assert.deepEqual(levels([0, 0]), [0, 0]);
+  assert.deepEqual(levels([7]), [4], 'the only day is the best one');
 });

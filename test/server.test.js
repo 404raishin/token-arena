@@ -547,7 +547,7 @@ test('the board gives away no code, token or hash', async () => {
   const second = await addComputer(token);
   const unused = await deviceCode(token);
   await put(second.token, [row('2026-06-15', 1)]);
-  for (const path of [`/api/board/${groupId}`, `/board/${groupId}`]) {
+  for (const path of [`/api/board/${groupId}`, `/board/${groupId}`, `/api/stats/${groupId}`]) {
     const body = await (await send('GET', path)).text();
     for (const secret of [code, token, second.token, unused, KEY]) {
       assert.ok(!body.includes(secret), path);
@@ -580,6 +580,9 @@ test('security headers are on every route and every kind of answer', async () =>
     [200, 'GET', '/privacy'],
     [200, 'GET', `/board/${groupId}`],
     [200, 'GET', `/api/board/${groupId}`],
+    [200, 'GET', `/api/stats/${groupId}`],
+    [200, 'GET', '/api/devices', undefined, bearer(token)],
+    [404, 'POST', '/api/devices/sign-out', { id: 'first' }, bearer(token)],
     [404, 'GET', `/board/${zero}`],
     [404, 'GET', `/api/board/${zero}`],
     [404, 'GET', '/nothing'],
@@ -883,4 +886,116 @@ test('a summary from before 0.4.0 still adds up', async () => {
   await redis.hset(key, { [uid]: old });
   const m = await member(groupId);
   assert.deepEqual([m.today.unpriced, m.total.tokens, m.total.unpriced], [0, 12, 0]);
+});
+
+const stats = (gid) => api('GET', `/api/stats/${gid}`);
+
+test('stats: models per period, records and the year', async () => {
+  const { groupId, token } = await newGroup();
+  await put(token, [
+    row('2026-06-15', 5, { model: 'opus', cacheReadTokens: 95, costUSD: 1.23456 }),
+    row('2026-06-15', 40, { model: 'mystery', costUSD: 0 }),
+    row('2026-06-14', 30, { model: 'opus', tool: 'opencode' }),
+    row('2026-06-13', 900, { model: 'opus' }),
+    row('2026-06-02', 1, { model: 'opus' }),
+    row('2024-01-03', 1), row('2024-01-02', 1), row('2024-01-01', 1), row('2023-12-31', 1),
+    row('2026-06-16', 9999), // Not here yet.
+  ]);
+  const { today, from, members: [m] } = await stats(groupId);
+  assert.deepEqual([today, m.name], ['2026-06-15', 'owner']);
+  assert.deepEqual(m.models.today, [['claude', 'opus', 100, 5, 1.2346, 0], ['claude', 'mystery', 40, 40, 0, 40]]);
+  assert.deepEqual(m.models.yesterday, [['opencode', 'opus', 30, 30, 1, 0]]);
+  assert.equal(m.models.total.find(([, model]) => model === 'm')[2], 4);
+  assert.deepEqual(m.best, { date: '2026-06-13', tokens: 900 });
+  assert.deepEqual(m.streak, { days: 4, end: '2024-01-03' });
+  assert.equal(m.active, 8);
+  // 53 weeks from a Monday, and 2026-06-15 is a Monday itself.
+  assert.equal(from, '2025-06-16');
+  assert.equal(new Date(from).getUTCDay(), 1);
+  assert.equal(m.year.length, 52 * 7 + 1);
+  assert.deepEqual(m.year.slice(-3), [900, 30, 140]);
+});
+
+test('stats add computers up, but not copied logs', async () => {
+  const { groupId, token } = await newGroup();
+  const second = (await addComputer(token)).token;
+  await put(token, [row('2026-06-15', 100, { costUSD: 0 }), row('2026-06-14', 1)]);
+  await put(second, [row('2026-06-15', 100, { costUSD: 5 }), row('2026-06-14', 2)]);
+  const [m] = (await stats(groupId)).members;
+  assert.deepEqual(m.models.today, [['claude', 'm', 100, 100, 5, 0]]);
+  assert.deepEqual(m.year.slice(-2), [3, 100]);
+});
+
+test('stats are kept for ten minutes, but not past midnight or for a removed member', async () => {
+  const { groupId, code, token } = await newGroup();
+  const pal = await join(code, 'pal');
+  await put(token, [row('2026-06-15', 1)]);
+  await put(pal.token, [row('2026-06-15', 2)]);
+  await stats(groupId);
+  await put(token, [row('2026-06-15', 50)]);
+  const before = redis.calls;
+  const kept = await stats(groupId);
+  assert.equal(redis.calls - before, 3, 'a kept result costs three commands');
+  assert.equal(kept.members.find((m) => m.name === 'owner').best.tokens, 1);
+
+  await manage(groupId, 'remove', { name: 'pal' });
+  assert.deepEqual((await stats(groupId)).members.map((m) => m.name), ['owner']);
+  pass(601);
+  assert.equal((await stats(groupId)).members[0].best.tokens, 50);
+
+  setNow('2026-06-15T15:59:59Z');
+  await stats(groupId);
+  setNow('2026-06-15T16:00:00Z');
+  const next = await stats(groupId);
+  assert.deepEqual([next.today, next.members[0].models.yesterday.length], ['2026-06-16', 1]);
+});
+
+test('stats of nobody, of nothing and with made-up models', async () => {
+  assert.equal((await stats('0'.repeat(32))).status, 404);
+  const { groupId, token } = await newGroup();
+  const [empty] = (await stats(groupId)).members;
+  assert.deepEqual([empty.best, empty.streak, empty.active, empty.models.total], [null, null, 0, []]);
+  pass(601);
+  await put(token, Array.from({ length: 500 }, (_, i) => row('2026-06-15', i + 1, { model: `made up ${i}` })));
+  const [m] = (await stats(groupId)).members;
+  assert.equal(m.models.total.length, 30);
+  assert.equal(m.models.total[0][1], 'made up 499');
+});
+
+test('a member sees their computers and can sign one out', async () => {
+  const { groupId, code, token } = await newGroup();
+  const second = (await addComputer(token)).token;
+  const third = (await addComputer(token)).token;
+  await put(token, []);
+  pass(60);
+  await put(second, []);
+  const list = async (t) => (await api('GET', '/api/devices', undefined, bearer(t))).devices;
+  const mine = await list(token);
+  assert.deepEqual(mine.map((d) => [d.current, d.syncedAt]), [
+    [true, NOON.replace('Z', '.000Z')],
+    [false, '2026-06-15T04:01:00.000Z'],
+    [false, null],
+  ]);
+  assert.equal(mine[0].id, 'first');
+  assert.equal((await list(second))[0].id, mine[1].id, 'each computer sees itself first');
+
+  const out = (t, id) => api('POST', '/api/devices/sign-out', { id }, bearer(t));
+  assert.equal((await out(token, 'first')).status, 404, 'not this one');
+  assert.equal((await out(token, mine[1].id)).status, 200);
+  assert.equal((await out(token, mine[1].id)).status, 404, 'gone already');
+  assert.equal((await put(second, [])).status, 401);
+  assert.equal((await put(third, [])).status, 200);
+  for (const id of ['x', '', null, '__proto__']) assert.equal((await out(token, id)).status, 400, String(id));
+
+  // The first computer can be signed out from another one.
+  assert.equal((await out(third, 'first')).status, 200);
+  assert.equal((await put(token, [])).status, 401);
+  assert.equal((await list(third)).length, 1);
+
+  // Nobody reaches the computers of someone else.
+  const pal = (await join(code, 'pal')).token;
+  assert.equal((await out(pal, (await list(third))[0].id)).status, 404);
+  assert.equal((await put(third, [])).status, 200);
+  assert.equal((await api('GET', '/api/devices')).status, 401);
+  assert.equal((await member(groupId)).name, 'owner');
 });

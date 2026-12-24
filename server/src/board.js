@@ -14,6 +14,9 @@ export const RANGES = [
   { key: 'total', tab: 'TOTAL', label: 'All time' },
 ];
 
+// [first day or undefined, last day]
+export const rangeOf = (range, today) => [range.from?.(today), range.to?.(today) ?? today];
+
 // Ways to rank: every token, tokens without cache reads and writes, or cost.
 export const METRICS = ['tokens', 'fresh', 'costUSD'];
 // What is counted, in the order of a summary's figures.
@@ -21,7 +24,7 @@ const FIGURES = [...METRICS, 'unpriced'];
 
 const HISTORY_DAYS = 30;
 
-const LABELS = new Map(
+export const LABELS = new Map(
   Object.entries({
     amp: 'Amp',
     antigravity: 'Antigravity',
@@ -116,7 +119,7 @@ export function buildBoard(group, members, now = new Date()) {
       syncedAt: summary.at,
       streak: streak(summary, today),
       ...Object.fromEntries(
-        RANGES.map((r) => [r.key, totals(summary, r.from?.(today), r.to?.(today) ?? today)]),
+        RANGES.map((r) => [r.key, totals(summary, ...rangeOf(r, today))]),
       ),
       history: history(summary, today),
     })),

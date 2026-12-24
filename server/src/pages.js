@@ -114,7 +114,7 @@ export const joinPage = () =>
       </ol>
       ${warning}
       <h2 class="head">WHO SEES YOUR FIGURES</h2>
-      <p>Everyone who has the group's board link, without signing in. The group's owner can also remove members.</p>
+      <p>Everyone who has the group's board link, without signing in. That includes which models you use. The group's owner can also remove members.</p>
       <h2 class="head">WHAT IS UPLOADED</h2>
       <p>Your name, and dates, tool names, model names, token counts and estimated cost, for all the history on your computer.</p>
       <p class="muted">Never your prompts, replies, code or project names, or the names of your work's files.</p>
@@ -159,9 +159,10 @@ export const privacyPage = () =>
       <h2 class="head">WHAT IS NOT</h2>
       <p>Prompts, replies, code, conversations, project names, and the names or folders of your files. One exception: some tools name a local model by its file path, which is cut to the model's file name before upload.</p>
       <h2 class="head">WHO CAN SEE IT</h2>
-      <p>Everyone who has the board link, without signing in: the group name and its time zone, member names, figures per tool (the last 30 days day by day), totals, estimated cost, streaks and last sync times.</p>
+      <p>Everyone who has the board link, without signing in: the group name and its time zone, member names, figures per tool (the last 30 days day by day) and per model, totals for each day of the last year, estimated cost, records, streaks and last sync times.</p>
       <p>The link stays the same, so someone who once had it can still open it.</p>
-      <p>The board does not show model names, but whoever runs the server can read everything stored, model names included.</p>
+      <p>Model names are shown in the app since version 0.4.0. Whoever runs the server can read everything stored.</p>
+      <p>Your list of computers, with when each last synced, is only for you. The names of your computers are never uploaded.</p>
       <h2 class="head">WHERE IT IS STORED</h2>
       <p>In an Upstash Redis database, served by Vercel, both in Singapore. It stays until you are removed. Deleting logs on your computer does not lower days before yesterday.</p>
       <p>To limit requests, the server keeps the address a request comes from in memory only, cleared about every minute while the server is in use. The hosting company keeps its own logs.</p>

@@ -56,7 +56,7 @@
       <button type="submit" class="primary" id="join-button">Join</button>
       <p class="error" id="join-error" role="alert"></p>
     </form>
-    <p class="note">Everyone with the board link can see your name, tools, token counts and estimated cost.</p>
+    <p class="note">Everyone with the board link can see your name, tools, models, token counts and estimated cost.</p>
     <p class="note">Token Arena is Windows software. It reads the usage logs your AI tools keep on this computer. Only your name, dates, tool names, model names, token counts and estimated cost are uploaded, for all your AI tools and their history. Never prompts, replies or code.</p>
   </main>
 
@@ -95,6 +95,24 @@
     <p class="muted" id="empty" hidden></p>
   </main>
 
+  <main id="stats" hidden>
+    <h1 class="sr">Stats</h1>
+    <p class="error" id="stats-error" role="alert"></p>
+    <p class="muted" id="stats-loading" role="status"></p>
+    <div id="stats-body" hidden>
+      <h2 class="label" id="models-title">MODELS</h2>
+      <ol id="models"></ol>
+      <button type="button" id="models-more" hidden>Show all</button>
+      <p class="muted" id="models-empty" hidden>No usage in this period.</p>
+      <h2 class="label">RECORDS, ALL TOOLS</h2>
+      <dl id="records"></dl>
+      <h2 class="label">LAST YEAR, TOKENS</h2>
+      <div class="people" id="people" role="group" aria-label="Whose year"></div>
+      <div id="year"></div>
+      <p class="muted" id="year-note"></p>
+    </div>
+  </main>
+
   <main id="settings" hidden>
     <h1 class="label">SETTINGS</h1>
     <button type="button" class="item strong" id="update" hidden><span>Update available</span><span id="update-version"></span></button>
@@ -112,6 +130,7 @@
     <div class="list">
       <button type="button" class="item" id="device" aria-describedby="device-note"><span>Add another computer</span><span class="muted">copy link</span></button>
       <p class="note" id="device-note">Paste the link into Token Arena on the other computer. It works once, for 1 hour. If a tool already syncs its own logs between your computers, that usage can be counted twice.</p>
+      <ul id="devices" aria-label="Computers that sync under your name" hidden></ul>
       <button type="button" class="item" id="sign-out" aria-expanded="false" aria-controls="sign-out-confirm"><span>Sign out my other computers</span><span class="muted"></span></button>
       <div class="confirm" id="sign-out-confirm" role="group" aria-labelledby="sign-out-question" hidden>
         <p id="sign-out-question">Sign out every computer except this one? They stop syncing. What they uploaded stays on the board.</p>
@@ -123,6 +142,11 @@
     <h2 class="label">THIS COMPUTER</h2>
     <div class="list">
       <label class="item"><span>Start with Windows</span><input id="autostart" type="checkbox"></label>
+      <label class="item"><span>Mini board, always on top</span><input id="mini" type="checkbox"></label>
+      <label class="item"><span>Tell me when someone passes me</span><input id="notify" type="checkbox" aria-describedby="notify-note"></label>
+      <p class="note" id="notify-note">A Windows notification, at most one a day for each friend. By today's tokens, all tools. It can come up to an hour late.</p>
+      <button type="button" class="item" id="show-local" aria-expanded="false" aria-controls="local"><span>Tools on this computer</span><span class="muted">what was found</span></button>
+      <div class="confirm" id="local" hidden></div>
       <button type="button" class="item" id="show-payload" aria-expanded="false" aria-controls="payload"><span>What gets uploaded</span><span class="muted">preview</span></button>
       <pre id="payload" tabindex="0" aria-label="What gets uploaded" hidden></pre>
       <button type="button" class="item" id="log"><span>Open log</span><span class="muted">for problems</span></button>
@@ -137,6 +161,7 @@
   <footer id="footer" hidden>
     <button type="button" id="sync">&#8635; Sync</button>
     <span class="status" id="status"></span>
+    <button type="button" id="stats-button" aria-pressed="false">Stats</button>
     <button type="button" class="icon" id="gear" aria-label="Settings"><span id="gear-update" hidden>Update</span><span id="gear-icon">&#9881;</span></button>
   </footer>
   <span class="sr" id="announce" role="status"></span>

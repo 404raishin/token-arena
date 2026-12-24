@@ -80,6 +80,11 @@ export function parseJoin(body) {
   return { code: code(b.code), name: name(b.name, 24, 'name') };
 }
 
+export function parseDeviceId(body) {
+  const { id } = object(body, ['id'], 'body');
+  return typeof id === 'string' && /^(first|[0-9a-f]{8})$/.test(id) ? id : fail('id is invalid');
+}
+
 export function parseDeviceJoin(body) {
   const b = object(body, ['code', 'old'], 'body');
   if (b.old !== undefined && !/^[0-9a-f]{64}$/.test(b.old)) fail('old is invalid');

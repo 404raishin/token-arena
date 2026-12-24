@@ -143,6 +143,38 @@ input[type="checkbox"] { width: 14px; height: 14px; accent-color: var(--blue); }
 .hint { margin-top: -6px; font-size: 11px; overflow-wrap: anywhere; }
 .hint:empty { display: none; }
 
+#stats-body { display: flex; flex-direction: column; gap: 10px; }
+#stats h2:not(:first-child) { margin-top: 8px; }
+#stats p:empty { display: none; }
+#models > li { padding: 7px 0; border-bottom: 1px solid var(--divider); }
+#models .line { width: 100%; }
+#models .name { flex: 0 1 auto; min-width: 0; }
+#models .line .amount { flex: 1 0 auto; text-align: right; font-variant-numeric: tabular-nums; }
+#models small { font-size: 11px; }
+.users { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 3px 12px; margin-top: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 11px; }
+#models-more { align-self: flex-start; }
+#records { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 12px; font-size: 11px; }
+#records > div { display: contents; }
+#records dd:nth-child(2) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#records dd:last-child { text-align: right; }
+.people { display: flex; flex-wrap: wrap; gap: 4px; }
+.people .chip[aria-pressed="true"] { background: var(--active); }
+.people .chip[aria-pressed="false"] { border-style: solid; text-decoration: none; }
+#year svg { display: block; width: 100%; }
+.level0 { fill: var(--track); }
+.level1 { fill: #1d3a66; }
+.level2 { fill: #2a5ba6; }
+.level3 { fill: var(--blue); }
+.level4 { fill: #a9cbff; }
+#year-note { font-size: 11px; }
+
+#devices { display: flex; flex-direction: column; gap: 4px; list-style: none; }
+#devices .item { cursor: default; }
+.side { display: flex; align-items: center; gap: 10px; }
+.side button { padding: 1px 8px; border-radius: 6px; }
+#local .note { margin: 8px 0 0; }
+#stats-button[aria-pressed="true"] { background: var(--active); }
+
 #settings h2 { margin-top: 6px; }
 .list { display: flex; flex-direction: column; gap: 4px; }
 .item { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); text-align: left; cursor: pointer; }
@@ -164,6 +196,19 @@ footer .icon { flex: none; justify-content: center; width: auto; min-width: 30px
 #gear-update { padding-left: 10px; color: var(--text); font-size: 11px; }
 #gear-update:not([hidden]) + span { padding-right: 8px; }
 
+/* The small window, mini.html. */
+.mini { padding: 8px 10px; gap: 6px; border: 1px solid var(--line); cursor: default; }
+.mini header { gap: 6px; }
+.mini header button { width: 20px; height: 18px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 13px; line-height: 1; }
+.mini header button:hover:enabled { color: var(--text); }
+#group-total { font-size: 11px; font-variant-numeric: tabular-nums; }
+#top { display: flex; flex-direction: column; gap: 3px; }
+#top li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 6px; }
+#top span:first-child { color: var(--muted); }
+#top span:nth-child(2) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#top span:last-child { font-variant-numeric: tabular-nums; }
+#top .me span:nth-child(2) { color: var(--orange); }
+
 /* Narrower than the window allows, which only zoom can cause: keep Close reachable. */
 @media (max-width: 320px) {
   body { padding-inline: 8px; }
@@ -179,6 +224,9 @@ footer .icon { flex: none; justify-content: center; width: auto; min-width: 30px
   .bar i, #members > li:first-child .bar i, #members > li.me .bar i { forced-color-adjust: none; background: CanvasText; }
   .days path, .spark path { fill: CanvasText; }
   .days .picked { forced-color-adjust: none; fill: Highlight; }
+  .level0 { fill: Canvas; stroke: GrayText; }
+  .level1, .level2, .level3, .level4 { fill: CanvasText; }
+  .level1 { opacity: 0.35; } .level2 { opacity: 0.55; } .level3 { opacity: 0.75; }
   .tabs button[aria-pressed="true"], .by button[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   button:disabled, button[aria-disabled="true"] { color: GrayText; }
 }

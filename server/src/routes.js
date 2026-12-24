@@ -6,8 +6,9 @@ import { buildBoard, METRICS, RANGES } from './board.js';
 import { addDays, todayIn } from './dates.js';
 import { createLimiter } from './limit.js';
 import { devicePage, homePage, joinPage, notFoundPage, privacyPage } from './pages.js';
+import { firstDay } from './stats.js';
 import { createStore, sha256 } from './store.js';
-import { Invalid, parseCreate, parseDeviceJoin, parseJoin, parseMember, parseRename, parseUpload } from './validate.js';
+import { Invalid, parseCreate, parseDeviceId, parseDeviceJoin, parseJoin, parseMember, parseRename, parseUpload } from './validate.js';
 
 export const MAX_BODY_BYTES = 2 * 1024 * 1024;
 // History is kept for the all-time total, back to this date.
@@ -151,6 +152,12 @@ export function createRoutes({ redis, createKey, now = () => new Date() }) {
   app.post('/api/devices/reset', limit('secret'), signedIn, async (c) =>
     c.json({ signedOut: await store.signOutOthers(c.get('who')) }),
   );
+  app.get('/api/devices', signedIn, async (c) => c.json({ devices: await store.devices(c.get('who')) }));
+  app.post('/api/devices/sign-out', limit('secret'), signedIn, async (c) =>
+    (await store.signOutOne(c.get('who'), parseDeviceId(await json(c))))
+      ? c.json({ signedOut: 1 })
+      : c.json({ error: 'that computer is not signed in' }, 404),
+  );
   app.post('/api/devices/join', limit('secret'), async (c) => {
     const { gid, token, group, name, error } = await store.joinDevice(parseDeviceJoin(await json(c)));
     if (error) return c.json({ error }, error === 'too many computers' ? 409 : 404);
@@ -165,6 +172,12 @@ export function createRoutes({ redis, createKey, now = () => new Date() }) {
   app.get('/api/board/:gid', async (c) => {
     const board = await load(c.req.param('gid'));
     return board ? c.json(board) : c.json({ error: 'no such group' }, 404);
+  });
+
+  app.get('/api/stats/:gid', limit('secret'), async (c) => {
+    const gid = c.req.param('gid');
+    const stats = ID.test(gid) && (await store.stats(gid, (zone) => todayIn(zone, now())));
+    return stats ? c.json({ ...stats, from: firstDay(stats.today) }) : c.json({ error: 'no such group' }, 404);
   });
 
   app.get('/board/:gid', async (c) => {

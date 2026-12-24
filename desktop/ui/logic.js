@@ -168,3 +168,61 @@ export function parseLink(text) {
   const kind = /\/(join|device)\/*$/.exec(url.pathname)?.[1];
   return kind ? { kind, host: url.host } : { problem };
 }
+
+// The tools the bundled ccusage reads. The board only names those in use.
+export const TOOLS = {
+  amp: 'Amp', antigravity: 'Antigravity', claude: 'Claude Code', cline: 'Cline', codebuff: 'Codebuff',
+  codex: 'Codex', copilot: 'GitHub Copilot', droid: 'Droid', dsh: 'DeepSeek Harness', gemini: 'Gemini CLI',
+  goose: 'Goose', grok: 'Grok Build', hermes: 'Hermes', kilo: 'Kilo', kimi: 'Kimi', openclaw: 'OpenClaw',
+  opencode: 'OpenCode', pi: 'pi-agent', qwen: 'Qwen', zcode: 'ZCode',
+};
+
+// The Stats screen. `members` as the server's /api/stats sends them.
+
+// [{model, figures, members: [{name, figures}]}], both highest first. One model
+// used through several tools is one line.
+export function rankModels(members, period, by, hidden) {
+  const models = new Map();
+  const add = (sum, figures) => FIGURES.forEach((key, i) => (sum[key] += Number(figures[i]) || 0));
+  const empty = () => Object.fromEntries(FIGURES.map((key) => [key, 0]));
+  for (const { name, models: periods } of members) {
+    for (const [tool, model, ...figures] of periods?.[period] ?? []) {
+      if (hidden.has(tool)) continue;
+      const entry = models.get(model) ?? models.set(model, { model, figures: empty(), users: new Map() }).get(model);
+      add(entry.figures, figures);
+      add(entry.users.get(name) ?? entry.users.set(name, empty()).get(name), figures);
+    }
+  }
+  return [...models.values()]
+    .map(({ users, ...entry }) => ({
+      ...entry,
+      members: ranked([...users].map(([name, figures]) => ({ name, figures })), (m) => m.figures[by]),
+    }))
+    .sort((a, b) => b.figures[by] - a.figures[by] || (a.model < b.model ? -1 : 1));
+}
+
+// Who holds what, each null while nobody has any usage.
+export function records(members) {
+  const holder = (figure) => {
+    const [first] = ranked(members, figure);
+    return first && figure(first) > 0 ? first : null;
+  };
+  return {
+    best: holder((m) => m.best?.tokens ?? 0),
+    streak: holder((m) => m.streak?.days ?? 0),
+    active: holder((m) => m.active ?? 0),
+  };
+}
+
+// The tokens of each day of the year, for one member or, without a name, all.
+export function yearOf(members, name) {
+  const years = members.filter((m) => !name || m.name === name).map((m) => m.year ?? []);
+  return Array.from({ length: Math.max(0, ...years.map((y) => y.length)) }, (_, i) => total(years.map((y) => y[i] ?? 0)));
+}
+
+// A level from 0 to 4 for each day: none, then a quarter of the used days each.
+export function levels(days) {
+  const used = days.filter((n) => n > 0).sort((a, b) => a - b);
+  const limits = [0.25, 0.5, 0.75].map((part) => used[Math.floor(part * used.length)]);
+  return days.map((n) => (n > 0 ? 1 + limits.filter((limit) => n >= limit).length : 0));
+}

@@ -1,7 +1,8 @@
 // Everything from the server or a friend is written with textContent.
 import {
   counted, dayIndex, dayName, groupSeries, habits, hasFresh, hasPeriod, isPartial, isStale, newer, newsOf,
-  parseLink, ranked, sameName, savedTools, series, toolsOf, usableMetric, weekChange, winner, yesterday,
+  levels, parseLink, ranked, rankModels, records, sameName, savedTools, series, TOOLS, toolsOf, usableMetric,
+  weekChange, winner, yearOf, yesterday,
 } from './logic.js';
 
 const { invoke } = window.__TAURI__.core;
@@ -20,7 +21,7 @@ let missed = false; // The board was due while nobody could see it.
 let period = 'today';
 let pickedDay = ''; // A date of the 30 day chart. The board then shows that day.
 let openMember = ''; // Whose details are open.
-let settingsOpen = false;
+let screen = 'board'; // Or 'stats', 'settings'.
 let updating = '';
 let updateFailed = false;
 let boardScroll = 0; // A hidden list forgets its scroll position.
@@ -389,6 +390,160 @@ function renderBoard() {
   main.scrollTop = scroll;
 }
 
+// The Stats screen. Its answer is large and changes slowly: it is asked for when
+// the screen opens, and the server keeps it for ten minutes.
+let stats = null;
+let statsAt = 0;
+let openModel = '';
+let allModels = false;
+let yearName = ''; // Whose year. Empty: the group.
+const FIRST_MODELS = 8;
+
+async function loadStats() {
+  if (stats && Date.now() - statsAt < 10 * 60_000) return;
+  $('stats-error').textContent = '';
+  $('stats-loading').textContent = stats ? '' : 'loading...';
+  try {
+    const answer = await invoke('stats');
+    if (!Array.isArray(answer?.members)) throw new Error('unexpected server reply');
+    stats = answer;
+    statsAt = Date.now();
+  } catch (error) {
+    $('stats-error').textContent = `Cannot load the stats: ${plain(error?.message ?? error)}`;
+  }
+  $('stats-loading').textContent = '';
+  render();
+}
+
+function createModel() {
+  const item = el('li', 'model');
+  const head = el('button', 'line');
+  head.type = 'button';
+  head.append(el('span', 'name'), el('span', 'arrow'), el('span', 'amount'));
+  head.children[1].setAttribute('aria-hidden', 'true');
+  item.append(head, el('small', 'lead muted'), el('ol', 'users'));
+  head.addEventListener('click', () => {
+    openModel = openModel === item.dataset.key ? '' : item.dataset.key;
+    render();
+  });
+  return item;
+}
+
+function updateModel(item, { model, figures, members }, by) {
+  const [head, lead, users] = item.children;
+  const open = openModel === model;
+  const share = (m) => (figures[by] > 0 ? `${Math.round((m.figures[by] / figures[by]) * 100)}%` : '');
+  setText(head.children[0], model);
+  head.children[0].title = model;
+  setText(head.children[1], open ? '\u25be' : '\u25b8');
+  setText(head.children[2], toolFigure(by, figures));
+  head.setAttribute('aria-expanded', String(open));
+  setText(lead, members.length > 1 ? `most by ${members[0].name}, ${share(members[0])}` : `only ${members[0].name}`);
+  users.hidden = !open;
+  if (!open) return;
+  reconcile(users, members, (m) => m.name, () => {
+    const user = el('li', 'use');
+    user.append(el('span', 'tool'), el('span', 'share muted'), el('span', 'amount'));
+    return user;
+  }, (user, m) => {
+    setText(user.children[0], m.name);
+    setText(user.children[1], share(m));
+    setText(user.children[2], toolFigure(by, m.figures));
+  });
+}
+
+const HEAT = 'http://www.w3.org/2000/svg';
+let yearDays = [];
+
+// One square a day, a column a week, Monday on top.
+function drawYear() {
+  const box = $('year');
+  yearDays = yearOf(stats.members, yearName);
+  const steps = levels(yearDays);
+  let svg = box.firstChild;
+  if (!svg) {
+    svg = document.createElementNS(HEAT, 'svg');
+    svg.setAttribute('role', 'img');
+    svg.addEventListener('pointermove', noteYear);
+    svg.addEventListener('pointerleave', () => noteYear());
+    box.append(svg);
+  }
+  const weeks = Math.ceil(yearDays.length / 7);
+  svg.setAttribute('viewBox', `0 0 ${weeks * 10} 70`);
+  // One path per level is far lighter than 371 elements.
+  while (svg.children.length < 5) {
+    const path = document.createElementNS(HEAT, 'path');
+    path.setAttribute('class', `level${svg.children.length}`);
+    svg.append(path);
+  }
+  for (let level = 0; level < 5; level += 1) {
+    const squares = steps.map((s, i) => (s === level ? `M${Math.floor(i / 7) * 10 + 1} ${(i % 7) * 10 + 1}h8v8h-8z` : ''));
+    svg.children[level].setAttribute('d', squares.join(''));
+  }
+  noteYear();
+  svg.setAttribute('aria-label', `${yearName || 'The group'}, last year: ${$('year-note').textContent}`);
+}
+
+const yearDay = (i) => dayName(stats.from, i);
+
+function noteYear(event) {
+  const used = yearDays.filter((n) => n > 0).length;
+  const top = Math.max(0, ...yearDays);
+  let text = used
+    ? joined(`${used} days with usage`, `best ${short('tokens', top)} on ${yearDay(yearDays.indexOf(top))}`)
+    : 'No usage in the last year.';
+  if (event) {
+    const area = $('year').firstChild.getBoundingClientRect();
+    const week = Math.floor(((event.clientX - area.left) / area.width) * Math.ceil(yearDays.length / 7));
+    const i = week * 7 + Math.min(6, Math.floor(((event.clientY - area.top) / area.height) * 7));
+    if (i >= 0 && i < yearDays.length) text = `${yearDay(i)}: ${count(yearDays[i])} tokens`;
+  }
+  setText($('year-note'), text);
+}
+
+function renderStats() {
+  $('stats-body').hidden = !stats;
+  if (!stats) return;
+  const by = usableMetric(savedMetric, board);
+  const label = metrics.find((button) => button.dataset.by === by).textContent;
+  const range = tabs.find((tab) => tab.dataset.period === period);
+  setText($('models-title'), `MODELS, ${(range.title || range.textContent).toUpperCase()}, ${label}`);
+  const models = rankModels(stats.members, period, by, hidden);
+  const most = allModels ? models : models.slice(0, FIRST_MODELS);
+  reconcile($('models'), most, ({ model }) => model, createModel, (item, entry) => updateModel(item, entry, by));
+  $('models-more').hidden = models.length <= most.length;
+  setText($('models-more'), `Show all ${models.length}`);
+  $('models-empty').hidden = models.length > 0;
+
+  const { best, streak, active } = records(stats.members);
+  const lines = [
+    ['Best day', best, best && `${short('tokens', best.best.tokens)} on ${fullDay(best.best.date)}`],
+    ['Longest streak', streak, streak && `${days(streak.streak.days)}, to ${fullDay(streak.streak.end)}`],
+    ['Most active days', active, active && days(active.active)],
+  ].filter(([, who]) => who);
+  reconcile($('records'), lines, ([what]) => what, () => {
+    const line = el('div');
+    line.append(el('dt', 'muted'), el('dd'), el('dd', 'muted'));
+    return line;
+  }, (line, [what, who, text]) => [what, who.name, text].forEach((t, i) => setText(line.children[i], t)));
+
+  if (!stats.members.some((m) => m.name === yearName)) yearName = '';
+  reconcile($('people'), ['', ...stats.members.map((m) => m.name)], (name) => name, (name) => {
+    const chip = el('button', 'chip', name || 'Group');
+    chip.type = 'button';
+    chip.addEventListener('click', () => {
+      yearName = name;
+      render();
+    });
+    return chip;
+  }, (chip, name) => chip.setAttribute('aria-pressed', String(name === yearName)));
+  if (!$('year').matches(':hover')) drawYear();
+}
+
+const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
+// Records can be years old.
+const fullDay = (date) => `${dayName(date)}, ${date.slice(0, 4)}`;
+
 // Screen readers hear a change of state once, not the "3 min ago" updates.
 let announced = '';
 
@@ -406,10 +561,8 @@ function announceSync() {
 function render() {
   if (!view) return;
   $('join').hidden = view.joined;
-  $('board').hidden = !view.joined || settingsOpen;
-  $('board-notes').hidden = !view.joined || settingsOpen;
-  $('settings').hidden = !view.joined || !settingsOpen;
-  $('tabs').hidden = !view.joined || settingsOpen;
+  for (const id of ['board', 'stats', 'settings']) $(id).hidden = !view.joined || screen !== id;
+  for (const id of ['board-notes', 'tabs']) $(id).hidden = !view.joined || screen === 'settings';
   $('footer').hidden = !view.joined;
   if (!view.joined) return;
 
@@ -432,16 +585,20 @@ function render() {
   $('invite').hidden = !view.canInvite;
   $('invite-message').hidden = !view.canInvite;
   $('autostart').checked = view.autostart;
+  $('mini').checked = view.mini;
+  $('notify').checked = view.notify;
+  $('stats-button').setAttribute('aria-pressed', String(screen === 'stats'));
   setText($('who'), `You are ${view.name} in ${board?.groupName ?? view.groupName}.`);
   setText($('about'), [view.version && `Token Arena ${view.version}`, view.server].filter(Boolean).join(' · '));
 
-  $('gear-update').hidden = !update || settingsOpen;
-  setText($('gear-icon'), settingsOpen ? '←' : '⚙');
+  $('gear-update').hidden = !update || screen === 'settings';
+  setText($('gear-icon'), screen === 'settings' ? '←' : '⚙');
   $('gear').setAttribute(
     'aria-label',
-    settingsOpen ? 'Back to the board' : update ? 'Settings, Update available' : 'Settings',
+    screen === 'settings' ? 'Back to the board' : update ? 'Settings, Update available' : 'Settings',
   );
   renderBoard();
+  if (screen === 'stats') renderStats();
 }
 
 // Answers can arrive out of order: one that is older than what is shown is dropped.
@@ -462,7 +619,7 @@ async function refresh() {
     stateShown = mine;
     // An unreadable config file. Without this the window stays blank.
     view = null;
-    for (const id of ['join', 'board', 'board-notes', 'settings', 'tabs', 'footer']) $(id).hidden = true;
+    for (const id of ['join', 'board', 'board-notes', 'stats', 'settings', 'tabs', 'footer']) $(id).hidden = true;
     $('broken-error').textContent = plain(error);
     $('broken').hidden = false;
     return;
@@ -590,7 +747,8 @@ $('join-form').addEventListener('submit', async (event) => {
     // Left over if the app ran on while another group's config was moved away.
     board = null;
     boardError = '';
-    settingsOpen = false;
+    screen = 'board';
+    stats = null;
     $('link').value = '';
     readLink();
     render();
@@ -652,13 +810,22 @@ function askSignOut(open) {
 }
 
 $('gear').addEventListener('click', () => {
-  if (!settingsOpen) boardScroll = $('board').scrollTop;
-  settingsOpen = !settingsOpen;
+  go(screen === 'settings' ? 'board' : 'settings');
+  if (screen === 'settings') loadDevices();
+});
+$('stats-button').addEventListener('click', () => {
+  go(screen === 'stats' ? 'board' : 'stats');
+  if (screen === 'stats') loadStats();
+});
+
+function go(to) {
+  if (screen === 'board') boardScroll = $('board').scrollTop;
+  screen = to;
   $('settings-error').textContent = '';
   askSignOut(false);
   render();
-  if (!settingsOpen) $('board').scrollTop = boardScroll;
-});
+  if (screen === 'board') $('board').scrollTop = boardScroll;
+}
 
 onPress('invite', async (button) => {
   await invoke('copy_invite');
@@ -723,9 +890,84 @@ onPress('show-payload', async (button) => {
   }
 });
 
-$('autostart').addEventListener('change', async (event) => {
-  await attempt('settings-error', () => invoke('set_autostart', { enabled: event.target.checked }));
-  await refresh();
+for (const [id, command] of [['autostart', 'set_autostart'], ['mini', 'set_mini'], ['notify', 'set_notify']]) {
+  $(id).addEventListener('change', async (event) => {
+    await attempt('settings-error', () => invoke(command, { enabled: event.target.checked }));
+    await refresh();
+  });
+}
+
+$('models-more').addEventListener('click', () => {
+  allModels = true;
+  render();
+  $('models').children[FIRST_MODELS].firstChild.focus(); // The pressed button is gone.
+});
+
+// Computers have no names here: none is ever uploaded.
+async function loadDevices() {
+  let list = [];
+  try {
+    list = await invoke('devices');
+  } catch {
+    // An older server, or no connection: the footer already says so.
+  }
+  $('devices').hidden = list.length < 2;
+  reconcile($('devices'), list, (d) => d.id, (d) => {
+    const item = el('li', 'item');
+    const side = el('span', 'side');
+    side.append(el('span', 'muted'));
+    item.append(el('span', '', d.current ? 'This computer' : 'Another computer'), side);
+    if (!d.current) {
+      const button = el('button', '', 'Sign out');
+      button.type = 'button';
+      side.append(button);
+      button.addEventListener('click', () => signOutOne(d.id, button));
+    }
+    return item;
+  }, (item, d) => {
+    const at = Date.parse(d.syncedAt);
+    setText(item.children[1].firstChild, at ? `synced ${ago(at)}` : 'not synced yet');
+  });
+}
+
+async function signOutOne(id, button) {
+  if (button.textContent === 'Sign out') {
+    button.textContent = 'Sure?';
+    setTimeout(() => (button.textContent = 'Sign out'), 4000);
+    return;
+  }
+  await attempt('settings-error', async () => {
+    await invoke('sign_out_one', { id });
+    $('announce').textContent = 'Signed out';
+    $('device').focus();
+  });
+  await loadDevices();
+}
+
+onPress('show-local', async (button) => {
+  const box = $('local');
+  const open = box.hidden;
+  box.hidden = !open;
+  button.setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  box.replaceChildren(el('p', 'muted', 'reading local usage...'));
+  try {
+    const found = await invoke('local_tools');
+    const list = el('ul', 'uses');
+    for (const { id, last, tokens } of found) {
+      const use = el('li', 'use');
+      use.append(el('span', 'tool', TOOLS[id] ?? id), el('span', 'amount', short('tokens', tokens)), el('span', 'muted', `last ${dayName(last)}`), el('span'));
+      list.append(use);
+    }
+    const missing = Object.keys(TOOLS).filter((id) => !found.some((f) => f.id === id)).map((id) => TOOLS[id]);
+    box.replaceChildren(
+      found.length ? list : el('p', '', 'No usage found.'),
+      el('p', 'note', `Nothing found for ${missing.join(', ')}. A tool counts once it has written usage logs on this computer. If you moved its folder, set its variable for your Windows user.`),
+    );
+  } catch (error) {
+    box.replaceChildren();
+    throw error;
+  }
 });
 
 $('retry').addEventListener('click', async () => {
@@ -754,6 +996,7 @@ listen('update', ({ payload }) => {
   setText($('update-version'), updating);
 });
 listen('shown', openBoard);
+listen('state', refresh); // Something was switched in the tray menu.
 listen('tauri://focus', catchUp);
 document.addEventListener('visibilitychange', catchUp);
 setInterval(render, 30_000);
