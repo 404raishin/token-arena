@@ -17,9 +17,12 @@ Closing the window keeps the app in the tray. Right-click the tray icon to quit.
 - **Another computer:** in Settings choose **Add another computer**, then open
   that link on the other one within an hour. If a tool already copies its logs
   between your computers, add only one of them, or that usage counts twice.
-- **Updates:** the app tells you when there is a new version. Download it and
-  install it over the old one. Coming from 0.2.1 or older, choose **Do not
-  uninstall**, or switch "Start with Windows" on again afterwards.
+- **Updates:** the settings button says **Update** when there is a new version.
+  Press **Update available** in Settings: the app downloads it from GitHub,
+  checks its signature, installs it and opens again. Versions before 0.3.1
+  cannot do this: download the installer once and run it over the old one.
+  Coming from 0.2.1 or older, choose **Do not uninstall**, or switch "Start with
+  Windows" on again afterwards.
 - **Lost computer or settings:** if another computer of yours still works, use
   **Add another computer** there. Otherwise ask the group's owner to let you rejoin, then
   join again with the invite link and the same name.
@@ -51,12 +54,20 @@ The finished installer is copied to `dist/`. Always build it this way: the
 script ships `vcruntime140.dll`, which `ccusage.exe` needs on a clean PC, and
 fails if the program still contains your user folder path.
 
+It also signs the installer for the update button, with the private key in
+`~/.tauri/token-arena.key` (or `TAURI_SIGNING_PRIVATE_KEY`). **Back that file up
+and never publish it.** Installed apps only accept updates signed with it: if it
+is lost, everyone has to install the next version by hand. For your own version
+make a key with `npx tauri signer generate`, and put its public half and your
+address for `latest.json` in `src-tauri/tauri.conf.json`.
+
 ### Release a version
 
 1. Set the same version in `package.json`, `src-tauri/Cargo.toml`,
    `src-tauri/tauri.conf.json` and `../server/src/release.js`.
-2. Build, then publish the installer on GitHub Releases as tag `v<version>`,
-   with the file name that `release.js` links to.
+2. Build, then publish **both** files from `dist/` in one GitHub release with tag
+   `v<version>`: `Token-Arena-<version>-setup.exe` and `latest.json`. Without
+   `latest.json` in the newest release the update button fails.
 3. Deploy the server after that. It then offers the new version everywhere.
 
 ## Test

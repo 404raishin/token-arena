@@ -12,19 +12,31 @@
 - PLAN.md lists what is in 0.3.0. Three independent reviews (use, security,
   data) were run on it; what is left of their findings is under Gotchas.
 
+- Version 0.3.1 adds an update button and is finished here, NOT yet released,
+  deployed, pushed or installed. Tested with two real installers under another
+  app name: a normal update from a hidden start while ccusage ran (6 seconds,
+  window shown, autostart kept), a changed file, a wrong version, a missing
+  `latest.json` and an installer Windows cannot start.
+
 ## Blocked
 - Nothing.
 
 ## Next
-- Release order for later versions: publish the installer, deploy the server,
-  push, install. The join page links to the installer, so it must exist first.
-- Owner only: a code signing certificate (without one Windows warns at install),
-  the Vercel firewall rule in README.md, npm if the CLI should be published.
+- Release 0.3.1 once the owner says so. Order for every version: publish the
+  installer AND `dist/latest.json` in one GitHub release, deploy the server,
+  push, install. The join page and the update button need those files first.
+- 0.3.0 and older have no update button: they install 0.3.1 by hand once. The
+  first real update from GitHub can only be seen with the version after 0.3.1.
+- Owner only: a backup of the signing key (see Gotchas), a code signing
+  certificate, the Vercel firewall rule in README.md, npm for the CLI.
 - Not confirmed: the tray menu's Quit by a real mouse click, a friend's machine,
-  autostart after an upgrade or a Windows restart, a Windows proxy, macOS and
-  Linux, a screen reader, real Codex usage.
+  autostart after a Windows restart, a Windows proxy, macOS and Linux, a screen
+  reader, real Codex usage.
 
 ## Gotchas
+- Updates are signed with `~/.tauri/token-arena.key` on the owner's machine. It
+  has no password and is not in the repo. Lost, no installed app can update by
+  itself again; leaked, someone could sign updates. Never print or commit it.
 - A member's computers have places in the database. A computer that comes back
   must send its old token (`config-old.json`), or its last day counts twice.
 - A tool that syncs its own logs between computers counts twice while the copies

@@ -169,6 +169,7 @@ export const privacyPage = () =>
       <h2 class="head">ON YOUR COMPUTER</h2>
       <p>Token Arena reads your usage with a tool called ccusage, which downloads public price lists from the internet to estimate cost.</p>
       <p>Your membership is kept in <b>~/.token-arena/config.json</b>, next to an empty settings file for ccusage. The app also keeps a small log of its syncs, which is never uploaded.</p>
+      <p>When you press the update button, the app downloads the new version from GitHub.</p>
       <h2 class="head">TO BE REMOVED</h2>
       <p>Ask the group's owner, who can delete you and your usage.</p>
       <p>Uninstalling the app does not delete what was uploaded, or the folder ~/.token-arena.</p>`,

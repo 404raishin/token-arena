@@ -62,3 +62,10 @@ The owner deploys and publishes.
 - Request limits, a privacy page, a notice of new versions (no auto-update).
 - Decided against: a Chinese interface (owner, 2026-12-23), reasoning tokens in
   the totals (ccusage leaves them out and we match it).
+
+## 0.3.1: update button
+
+- One press downloads the new version, checks its signature, installs it and
+  opens the app again. Nothing is installed without that press.
+- The update comes from the newest GitHub release (`latest.json`). The private
+  signing key stays with the owner, outside the repository.

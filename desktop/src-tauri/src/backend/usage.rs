@@ -208,6 +208,10 @@ impl Running {
             kill(&mut child.lock().unwrap());
         }
     }
+
+    fn resume(&self) {
+        self.0.lock().unwrap().closing = false;
+    }
 }
 
 fn kill(child: &mut Child) {
@@ -240,6 +244,11 @@ fn wait(child: &Mutex<Child>, limit: Duration) -> Result<ExitStatus, String> {
 /// Ends every running ccusage and refuses new ones. For when the app exits.
 pub fn stop() {
     RUNNING.stop();
+}
+
+/// The app did not exit after all.
+pub fn resume() {
+    RUNNING.resume();
 }
 
 pub fn collect(ccusage: &Path, timezone: &str) -> Result<Payload, String> {
@@ -405,5 +414,7 @@ mod tests {
         assert!(child.lock().unwrap().try_wait().unwrap().is_some(), "still running");
         assert_eq!(sync.join().unwrap().unwrap(), "the app is closing");
         assert!(APP.run(&mut fake("large"), Duration::from_secs(5)).is_err());
+        APP.resume();
+        assert!(APP.run(&mut fake("large"), Duration::from_secs(30)).is_ok());
     }
 }

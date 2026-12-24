@@ -19,6 +19,8 @@ let boardError = '';
 let missed = false; // The board was due while nobody could see it.
 let period = 'today';
 let settingsOpen = false;
+let updating = false;
+let updateFailed = false;
 let boardScroll = 0; // A hidden list forgets its scroll position.
 // Tools switched off on this screen. New tools start switched on.
 const hidden = savedTools(localStorage.getItem('hiddenTools'));
@@ -313,7 +315,8 @@ function render() {
 
   const update = newer(board?.appVersion, view.version);
   $('update').hidden = !update;
-  setText($('update-version'), update ? `get ${board.appVersion}` : '');
+  setText($('update-version'), updating ? 'installing...' : update ? `install ${board.appVersion}` : '');
+  $('update-page').hidden = !update || !updateFailed;
   $('invite').hidden = !view.canInvite;
   $('invite-message').hidden = !view.canInvite;
   $('autostart').checked = view.autostart;
@@ -405,7 +408,7 @@ async function attempt(target, action) {
   try {
     await action();
   } catch (error) {
-    $(target).textContent = plain(error);
+    $(target).textContent = plain(error?.message ?? error);
   }
 }
 
@@ -542,7 +545,21 @@ onPress('device', async (button) => {
   await invoke('copy_device_link');
   flash(button, 'copied', 'Link for your other computer copied');
 });
-onPress('update', () => invoke('open_download'));
+onPress('update', async () => {
+  updating = true;
+  render();
+  $('announce').textContent = 'Installing the update. The app restarts by itself.';
+  try {
+    await invoke('update'); // Ends the app, unless it fails.
+  } catch (error) {
+    updateFailed = true;
+    throw new Error(`The update failed: ${plain(error)}`);
+  } finally {
+    updating = false;
+    render();
+  }
+});
+onPress('update-page', () => invoke('open_download'));
 onPress('web', () => invoke('open_board'));
 onPress('log', () => invoke('open_log'));
 

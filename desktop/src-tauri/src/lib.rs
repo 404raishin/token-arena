@@ -1,6 +1,7 @@
 //! Window, tray and timer around `backend`. The web view never receives the
 //! token or the invite code.
 pub mod backend;
+mod update;
 
 use backend::log;
 use serde::Serialize;
@@ -362,7 +363,7 @@ pub fn run() {
         // Must be first: a second launch only brings the first one forward,
         // unless Windows started it.
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
-            if !args.iter().any(|a| a == "--hidden") {
+            if !update::starts_hidden(&args) {
                 show(app);
             }
         }))
@@ -372,6 +373,7 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(App::default())
         .invoke_handler(tauri::generate_handler![
             state,
@@ -387,7 +389,8 @@ pub fn run() {
             open_board,
             open_download,
             open_log,
-            set_autostart
+            set_autostart,
+            update::update
         ])
         .setup(|app| {
             if let Ok(dir) = app.path().app_log_dir() {
@@ -397,7 +400,7 @@ pub fn run() {
             build_tray(app.handle())?;
             #[cfg(windows)]
             restore_autostart(app.handle());
-            if !std::env::args().any(|a| a == "--hidden") {
+            if !update::starts_hidden(&std::env::args().collect::<Vec<_>>()) {
                 show(app.handle());
             }
             start_timer(app.handle().clone());
