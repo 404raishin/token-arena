@@ -1,12 +1,17 @@
 // The small board on top of other windows: today's first three, and you.
-import { counted, dayName, isPartial, isStale, ranked, sameName, savedTools, usableMetric } from './logic.js';
+import { ago, counted, dayName, isPartial, isStale, ranked, sameName, savedTools, usableMetric } from './logic.js';
 
 const { invoke } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
+// Friends' figures arrive after this computer's own uploads, so they can be up
+// to an hour old. Said from this age on.
+const OLD = 5 * 60_000;
+
 let board = null;
+let loadedAt = 0;
 let me = '';
 
 function line(rank, name, figure) {
@@ -35,6 +40,7 @@ function render() {
   const mine = members.findIndex((m) => sameName(me, m.name));
   $('when').textContent = isStale(board) ? dayName(board.today).toUpperCase() : 'TODAY';
   $('group-total').textContent = show(total);
+  $('age').textContent = Date.now() - loadedAt >= OLD ? ago(loadedAt) : '';
   const places = [0, 1, 2, ...(mine > 2 ? [mine] : [])].filter((i) => i < members.length);
   $('top').replaceChildren(...places.map((i) => line(i + 1, members[i].name, show(members[i].sum))));
 }
@@ -51,6 +57,7 @@ async function loadState() {
 
 await window.__TAURI__.event.listen('board', ({ payload }) => {
   board = payload;
+  loadedAt = Date.now();
   render();
 });
 await window.__TAURI__.event.listen('sync', loadState);

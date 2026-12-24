@@ -226,3 +226,14 @@ export function levels(days) {
   const limits = [0.25, 0.5, 0.75].map((part) => used[Math.floor(part * used.length)]);
   return days.map((n) => (n > 0 ? 1 + limits.filter((limit) => n >= limit).length : 0));
 }
+
+export const dayCount = (n) => `${n} day${n === 1 ? '' : 's'}`;
+
+// How long ago `ms` was, in words.
+export function ago(ms, now = Date.now()) {
+  const minutes = Math.floor((now - ms) / 60000);
+  if (!(minutes >= 1)) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours} h ago` : `${Math.floor(hours / 24)} d ago`;
+}

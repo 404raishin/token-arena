@@ -1,4 +1,5 @@
-//! The small always-on-top board window and its saved on/off + position marker.
+//! The small always-on-top board window. The marker file `mini` means "on". Its
+//! position is kept in a file of its own, so switching it off does not lose it.
 use crate::{backend, logged, App};
 use std::{
     fs,
@@ -12,6 +13,7 @@ const WIDTH: f64 = 240.0;
 const HEIGHT: f64 = 126.0;
 const MARGIN: f64 = 16.0;
 const SAVE_DELAY: Duration = Duration::from_millis(400);
+const POSITION: &str = "mini-position";
 
 #[derive(Default)]
 pub struct PendingMove {
@@ -72,8 +74,12 @@ fn format_position(x: i32, y: i32) -> String {
 }
 
 fn read_position(app: &AppHandle) -> Option<(i32, i32)> {
-    let path = marker_path(app, "mini").ok()?;
+    let path = marker_path(app, POSITION).ok()?;
     parse_position(&fs::read_to_string(path).ok()?)
+}
+
+fn save_position(app: &AppHandle, (x, y): (i32, i32)) {
+    let _ = write_marker(app, POSITION, true, Some(&format_position(x, y)));
 }
 
 fn area_of(monitor: &tauri::Monitor) -> Area {
@@ -117,7 +123,9 @@ fn choose_position(
 }
 
 fn sync_tray_check(app: &AppHandle, checked: bool) {
-    if let Some(item) = app.state::<App>().mini_item.lock().unwrap().as_ref() {
+    // Not held while calling: set_checked waits for the main thread, which may want it.
+    let item = app.state::<App>().mini_item.lock().unwrap().clone();
+    if let Some(item) = item {
         let _ = item.set_checked(checked);
     }
 }
@@ -199,7 +207,8 @@ pub fn on_close_requested(app: &AppHandle) {
 
 /// Saves the window's position once dragging settles, without writing on every move event.
 pub fn on_moved(app: &AppHandle, x: i32, y: i32) {
-    if x <= -10_000 || y <= -10_000 || !is_enabled(app) {
+    // Where Windows puts minimized windows.
+    if x <= -10_000 || y <= -10_000 {
         return;
     }
     let start_saver = {
@@ -233,10 +242,8 @@ pub fn on_moved(app: &AppHandle, x: i32, y: i32) {
             }
         };
         if let Some(pos) = ready {
-            if let Some((x, y)) = pos {
-                if is_enabled(&app) {
-                    let _ = write_marker(&app, "mini", true, Some(&format_position(x, y)));
-                }
+            if let Some(pos) = pos {
+                save_position(&app, pos);
             }
             break;
         }
@@ -245,10 +252,8 @@ pub fn on_moved(app: &AppHandle, x: i32, y: i32) {
 
 pub fn flush_move(app: &AppHandle) {
     let pos = app.state::<App>().mini_move.lock().unwrap().pos.take();
-    if let Some((x, y)) = pos {
-        if is_enabled(app) {
-            let _ = write_marker(app, "mini", true, Some(&format_position(x, y)));
-        }
+    if let Some(pos) = pos {
+        save_position(app, pos);
     }
 }
 

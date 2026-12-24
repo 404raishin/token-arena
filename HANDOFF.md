@@ -1,49 +1,34 @@
 # Handoff
 
-0.4.0 is built, tested, and ready to release once the owner gives the go-ahead.
+0.4.1 is built and tested. It waits for the owner's yes to publish.
 
 ## Done
-- Live: 0.3.1 everywhere (server https://token-arena-ashen.vercel.app, GitHub
-  release `v0.3.1`, code pushed, installed on the owner's machine).
-- Local only, not pushed or released: 0.4.0 (batch 1 and batch 2 complete).
-  - Batch 1: member and day details, yesterday/this week/this month periods,
-    missing price `+` markers, tray hover standing, update notes and progress,
-    plain connection errors.
-  - Batch 2: server stats and per-computer sign-out (`GET /api/stats/{gid}`,
-    `GET /api/devices`, `POST /api/devices/sign-out`), Stats screen (models,
-    records, year heatmap), local tools summary, always-on-top mini board with
-    saved position and tray toggle, and opt-in overtaken Windows notification.
-- All automated tests pass: 123 unit tests (`npm test`), 16 end-to-end tests
-  (`test:e2e`), 11 desktop integration tests (`test:desktop`), and 35 Rust unit
-  tests (`cargo test --lib`).
-- All new screens were visually checked with invented data in headless Edge
-  (340px, 373px, 150% scaling, Windows high contrast mode, empty/1/50 members,
-  long model names, old server error, 1/2/5 computers, 4-row mini board) and
-  layout/edge-case issues fixed. README screenshots refreshed.
-- Built via `npm run build` in `desktop/`: `dist/Token-Arena-0.4.0-setup.exe`
-  (6.64 MiB) and `dist/latest.json` (version 0.4.0, signature verified against
-  `tauri.conf.json`, no user folder path in the binary).
-- Confirmed by use since 0.3.1: a friend's computer and real Codex usage.
+- Live: 0.3.1 (server https://token-arena-ashen.vercel.app, GitHub release
+  `v0.3.1`, code pushed).
+- Local only, not pushed: 0.4.0 and 0.4.1. 0.4.0 will not be published, but it is
+  installed on the owner's machine. Its Stats screen says "too old" until the
+  server is deployed.
+- 0.4.1 = 0.4.0 after an audit: the mini board says how old its figures are and
+  keeps its place when switched off, names in Records are no longer cut, "1 day".
+- Tests: 124 quick, 16 end-to-end, 11 desktop, 35 Rust. Also checked in the real
+  window of a build with another identifier, against a local server: Stats, mini
+  board (place, age, Alt+F4, restart), signing out one computer by its button.
+- `dist/Token-Arena-0.4.1-setup.exe` and `dist/latest.json`.
 
 ## Blocked
-- Publishing 0.4.0 needs the owner's yes (GitHub release, Vercel deploy, `git push`).
-- Opening the live 0.4.0 Tauri app window was skipped because it shares the
-  identifier with the owner's running app, which must not be closed unasked.
+- Publishing needs the owner's yes.
 
 ## Next
-- Owner approval to release 0.4.0 in order:
-  1. Create GitHub release `v0.4.0` with `dist/Token-Arena-0.4.0-setup.exe` AND
-     `dist/latest.json`.
-  2. Deploy server (`npx vercel@latest --prod` in `server/`).
-  3. `git push` and delete `docs/todo-0.4.0.md` once 0.4.0 is live.
-  4. Update the installed app on the owner's machine via its own update button
-     (first real test against GitHub), check the live board before/after deploy,
-     and test Windows overtaken notifications on the installed build.
+- After the yes, in this order: GitHub release `v0.4.1` with the installer AND
+  `dist/latest.json`, `npx vercel@latest --prod` in `server/`, `git push`. Compare
+  the live board before and after the deploy.
+- Then press the update button on the owner's machine (0.4.0 to 0.4.1): its first
+  real update from GitHub.
 - Owner only: a backup of the signing key (see Gotchas), a code signing
   certificate, the Vercel firewall rule in README.md, npm for the CLI.
-- Not confirmed: the tray menu's Quit by a real mouse click, autostart after a
-  Windows restart, a Windows proxy, macOS and Linux, a screen reader, a real
-  update from GitHub, real Windows toast notifications on an installed build.
+- Not confirmed: a Windows notification really appearing, the tray menu's Quit by
+  a real mouse click, dragging the mini board by mouse, autostart after a Windows
+  restart, a Windows proxy, macOS and Linux, a screen reader.
 
 ## Gotchas
 - Order for every version: publish the installer AND `dist/latest.json` in one
@@ -73,6 +58,10 @@
 - A stray quote in the Windows PATH hides Docker from `npm run`; call
   `docker compose -f test/docker-compose.yml up -d` directly. In Git Bash,
   prepend `$HOME/.cargo/bin` to PATH.
+- To try the real window without touching the installed app, build it as
+  `TAURI_CONFIG='{"identifier":"app.tokenarena.audit","productName":"TA Audit"}'
+  cargo build --features tauri/custom-protocol` and start it with `USERPROFILE`,
+  `APPDATA` and `LOCALAPPDATA` in an empty folder where those folders exist.
 - The app and a dev build share one identifier: quit one to run the other. A dev
   build syncs to the real group unless `USERPROFILE` points to an empty folder.
 - `ccusage.exe` needs `vcruntime140.dll`; the installer must keep shipping it.

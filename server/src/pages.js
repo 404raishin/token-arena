@@ -161,7 +161,7 @@ export const privacyPage = () =>
       <h2 class="head">WHO CAN SEE IT</h2>
       <p>Everyone who has the board link, without signing in: the group name and its time zone, member names, figures per tool (the last 30 days day by day) and per model, totals for each day of the last year, estimated cost, records, streaks and last sync times.</p>
       <p>The link stays the same, so someone who once had it can still open it.</p>
-      <p>Model names are shown in the app since version 0.4.0. Whoever runs the server can read everything stored.</p>
+      <p>Model names are shown in the app since version 0.4.1. Whoever runs the server can read everything stored.</p>
       <p>Your list of computers, with when each last synced, is only for you. The names of your computers are never uploaded.</p>
       <h2 class="head">WHERE IT IS STORED</h2>
       <p>In an Upstash Redis database, served by Vercel, both in Singapore. It stays until you are removed. Deleting logs on your computer does not lower days before yesterday.</p>

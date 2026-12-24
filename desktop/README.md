@@ -20,7 +20,9 @@ or quit.
   press a day on the 30-day chart to see who won it. Press **Stats** in the
   footer for models, all-time records and a year of daily activity.
 - **Mini board:** switch on **Mini board, always on top** in Settings (or in the
-  tray menu) for a small floating window showing today's top three and you.
+  tray menu) for a small floating window showing today's top three and you. It
+  updates after this computer's own uploads, so it can be up to an hour old and
+  then says how old.
 - **Overtaken alerts:** switch on **Tell me when someone passes me** in Settings
   for a Windows notification when a friend moves ahead of you today (at most one
   a day per friend, by today's tokens across all tools).

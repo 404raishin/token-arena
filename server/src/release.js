@@ -1,6 +1,6 @@
 // The newest released desktop app. Raise the version only once the installer is
 // published: apps offer it as an update, and /join links to the file.
-export const APP_VERSION = '0.4.0';
+export const APP_VERSION = '0.4.1';
 // What is new in it, one short line each. The app shows them above its update button.
 export const APP_NOTES = [
   'Press a friend for their tools and 30-day chart, or press a day to see who won it.',

@@ -70,7 +70,9 @@ The owner deploys and publishes.
 - The update comes from the newest GitHub release (`latest.json`). The private
   signing key stays with the owner, outside the repository.
 
-## 0.4.0: details, stats, mini board, notifications
+## 0.4.1: details, stats, mini board, notifications
+
+0.4.0 was the same without the last fixes. It was never published.
 
 - More periods: yesterday, this week (since Monday) and this month.
 - Missing prices: mark costs with `+` when at least 1% of tokens lack a price

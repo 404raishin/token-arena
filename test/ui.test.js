@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  counted, dayIndex, dayName, groupSeries, habits, hasPeriod, isPartial, isStale, newer, newsOf, parseLink, ranked,
+  ago, counted, dayCount, dayIndex, dayName, groupSeries, habits, hasPeriod, isPartial, isStale, newer, newsOf, parseLink, ranked,
   levels, rankModels, records, sameName, savedTools, series, TOOLS, toolsOf, usableMetric, weekChange, winner, yearOf, yesterday,
 } from '../desktop/ui/logic.js';
 import { LABELS } from '../server/src/board.js';
@@ -219,4 +219,11 @@ test('the year adds members up and shades days by quarters', () => {
   assert.deepEqual(levels([0, 1, 2, 3, 4]), [0, 1, 2, 3, 4]);
   assert.deepEqual(levels([0, 0]), [0, 0]);
   assert.deepEqual(levels([7]), [4], 'the only day is the best one');
+});
+
+test('ages and day counts in words', () => {
+  const minutes = (n) => ago(0, n * 60_000);
+  assert.deepEqual([0, 1, 59, 60, 1439, 1440].map(minutes), ['just now', '1 min ago', '59 min ago', '1 h ago', '23 h ago', '1 d ago']);
+  assert.equal(ago(5000, 0), 'just now', 'a clock that was set back');
+  assert.deepEqual([0, 1, 2].map(dayCount), ['0 days', '1 day', '2 days']);
 });

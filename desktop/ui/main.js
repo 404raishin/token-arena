@@ -1,7 +1,7 @@
 // Everything from the server or a friend is written with textContent.
 import {
   counted, dayIndex, dayName, groupSeries, habits, hasFresh, hasPeriod, isPartial, isStale, newer, newsOf,
-  levels, parseLink, ranked, rankModels, records, sameName, savedTools, series, TOOLS, toolsOf, usableMetric,
+  ago, dayCount, levels, parseLink, ranked, rankModels, records, sameName, savedTools, series, TOOLS, toolsOf, usableMetric,
   weekChange, winner, yearOf, yesterday,
 } from './logic.js';
 
@@ -51,14 +51,6 @@ const joined = (...parts) => parts.filter(Boolean).join(' \u00b7 ');
 
 // An error text can come from a server we do not run.
 const plain = (error) => String(error).replace(/\p{Cc}+/gu, ' ').trim();
-
-function ago(ms) {
-  const minutes = Math.floor((Date.now() - ms) / 60000);
-  if (!(minutes >= 1)) return 'just now';
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.floor(minutes / 60);
-  return hours < 24 ? `${hours} h ago` : `${Math.floor(hours / 24)} d ago`;
-}
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -496,7 +488,7 @@ function noteYear(event) {
   const used = yearDays.filter((n) => n > 0).length;
   const top = Math.max(0, ...yearDays);
   let text = used
-    ? joined(`${used} days with usage`, `best ${short('tokens', top)} on ${yearDay(yearDays.indexOf(top))}`)
+    ? joined(`${dayCount(used)} with usage`, `best ${short('tokens', top)} on ${yearDay(yearDays.indexOf(top))}`)
     : 'No usage in the last year.';
   if (event && yearDays.length) {
     const area = $('year').firstChild.getBoundingClientRect();
@@ -528,8 +520,8 @@ function renderStats() {
   const { best, streak, active } = records(stats.members);
   const lines = [
     ['Best day', best, best && `${short('tokens', best.best.tokens)} on ${fullDay(best.best.date)}`],
-    ['Longest streak', streak, streak && `${days(streak.streak.days)}, to ${fullDay(streak.streak.end)}`],
-    ['Most active days', active, active && days(active.active)],
+    ['Longest streak', streak, streak && `${dayCount(streak.streak.days)}, to ${fullDay(streak.streak.end)}`],
+    ['Most active days', active, active && dayCount(active.active)],
   ].filter(([, who]) => who);
   $('records').hidden = lines.length === 0;
   $('records-empty').hidden = lines.length > 0;
@@ -552,7 +544,6 @@ function renderStats() {
   if (!$('year').matches(':hover')) drawYear();
 }
 
-const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
 // Records can be years old.
 const fullDay = (date) => `${dayName(date)}, ${date.slice(0, 4)}`;
 
