@@ -1,37 +1,33 @@
 # Handoff
 
 ## Done
-- Live since 2026-12-24: 0.3.0 everywhere. Server at
+- Live since 2026-12-24: 0.3.1 everywhere. Server at
   https://token-arena-ashen.vercel.app (project `token-arena`, free Upstash
-  `token-arena-redis`, both in `sin1`), installer on GitHub Releases
-  (`v0.3.0`), code pushed, app installed on the owner's machine.
-- Checked live: the board kept every figure across the deploy, and the first
-  sync from the new app added only that day's new usage.
-- The GitHub tests (`.github/workflows/test.yml`) passed on their first run, on
-  Linux and Windows. The desktop end-to-end tests still run only locally.
-- PLAN.md lists what is in 0.3.0. Three independent reviews (use, security,
-  data) were run on it; what is left of their findings is under Gotchas.
-
-- Version 0.3.1 adds an update button and is finished here, NOT yet released,
-  deployed, pushed or installed. Tested with two real installers under another
-  app name: a normal update from a hidden start while ccusage ran (6 seconds,
-  window shown, autostart kept), a changed file, a wrong version, a missing
-  `latest.json` and an installer Windows cannot start.
+  `token-arena-redis`, both in `sin1`), installer and `latest.json` on GitHub
+  Releases (`v0.3.1`), code pushed, app installed on the owner's machine.
+- 0.3.1 adds the update button. Tested before the release with two real
+  installers under another app name: a normal update from a hidden start while
+  ccusage ran (6 seconds, window shown, autostart kept), a changed file, a wrong
+  version, a missing `latest.json` and an installer Windows cannot start.
+- Checked live: the board kept every figure across the deploy, the download
+  equals the local build, and the installed app reads `latest.json` from GitHub
+  and finds nothing newer.
+- The desktop end-to-end tests run only locally, the others also on GitHub.
 
 ## Blocked
 - Nothing.
 
 ## Next
-- Release 0.3.1 once the owner says so. Order for every version: publish the
-  installer AND `dist/latest.json` in one GitHub release, deploy the server,
-  push, install. The join page and the update button need those files first.
+- Order for every version: publish the installer AND `dist/latest.json` in one
+  GitHub release, deploy the server, push, install. The join page and the update
+  button need those files first.
 - 0.3.0 and older have no update button: they install 0.3.1 by hand once. The
   first real update from GitHub can only be seen with the version after 0.3.1.
 - Owner only: a backup of the signing key (see Gotchas), a code signing
   certificate, the Vercel firewall rule in README.md, npm for the CLI.
-- Not confirmed: the tray menu's Quit by a real mouse click, a friend's machine,
-  autostart after a Windows restart, a Windows proxy, macOS and Linux, a screen
-  reader, real Codex usage.
+- Not confirmed: the tray menu's Quit by a real mouse click, autostart after a
+  Windows restart, a Windows proxy, macOS and Linux, a screen reader, real Codex
+  usage.
 
 ## Gotchas
 - Updates are signed with `~/.tauri/token-arena.key` on the owner's machine. It
