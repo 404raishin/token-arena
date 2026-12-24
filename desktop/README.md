@@ -12,11 +12,23 @@ and shows your group's board.
    blocks it and there is no way around that.
 2. Paste the invite link, type your name, press **Join**.
 
-Closing the window keeps the app in the tray. Right-click the tray icon to quit.
+Closing the window keeps the app in the tray. Hover over the tray icon to see
+your rank and today's tokens; right-click it to open the mini board, sync now,
+or quit.
 
+- **Details and stats:** press a friend to see their tools and last 30 days, or
+  press a day on the 30-day chart to see who won it. Press **Stats** in the
+  footer for models, all-time records and a year of daily activity.
+- **Mini board:** switch on **Mini board, always on top** in Settings (or in the
+  tray menu) for a small floating window showing today's top three and you.
+- **Overtaken alerts:** switch on **Tell me when someone passes me** in Settings
+  for a Windows notification when a friend moves ahead of you today (at most one
+  a day per friend, by today's tokens across all tools).
 - **Another computer:** in Settings choose **Add another computer**, then open
-  that link on the other one within an hour. If a tool already copies its logs
-  between your computers, add only one of them, or that usage counts twice.
+  that link on the other one within an hour. Once you have more than one
+  computer, Settings lists them (without computer names) so you can sign out one
+  at a time or all others. If a tool already copies its logs between your
+  computers, add only one of them, or that usage counts twice.
 - **Updates:** the settings button says **Update** when there is a new version.
   Press **Update available** in Settings: the app downloads it from GitHub,
   checks its signature, installs it and opens again. Versions before 0.3.1
@@ -29,6 +41,8 @@ Closing the window keeps the app in the tray. Right-click the tray icon to quit.
 - **"This computer was signed out":** press **Join again** and use a link from
   your other computer, or ask the owner to let you rejoin. The old settings are
   kept as `~/.token-arena/config-old.json`.
+- **Tools on this computer:** in Settings, open **Tools on this computer** to
+  see which tools ccusage found locally and when each was last active.
 - **Tools in unusual places:** if you moved a tool's logs with a variable such
   as `CLAUDE_CONFIG_DIR`, set it for your Windows user, so that the app sees it.
 - **Leaving:** uninstalling removes neither what was uploaded nor

@@ -69,3 +69,17 @@ The owner deploys and publishes.
   opens the app again. Nothing is installed without that press.
 - The update comes from the newest GitHub release (`latest.json`). The private
   signing key stays with the owner, outside the repository.
+
+## 0.4.0: details, stats, mini board, notifications
+
+- More periods: yesterday, this week (since Monday) and this month.
+- Missing prices: mark costs with `+` when at least 1% of tokens lack a price
+  (free models do not count).
+- App: press a member for their tools and 30-day chart; press a day on the
+  30-day chart to see who won it; tray hover text shows today's rank and totals;
+  plain connection errors and update notes with download progress.
+- Stats screen in the app (`/api/stats/:id`, cached for 10 minutes): models and
+  who uses each most, all-time records, and a 53-week activity grid.
+- Settings: list your computers (without names) and sign out one; list tools
+  found on this computer; optional always-on-top mini board and overtaken
+  Windows notification.

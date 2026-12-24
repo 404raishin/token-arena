@@ -3,10 +3,12 @@
 export const APP_VERSION = '0.4.0';
 // What is new in it, one short line each. The app shows them above its update button.
 export const APP_NOTES = [
-  'Press a friend to see their tools and last 30 days.',
-  'Press a day in the 30-day chart to see who won it.',
+  'Press a friend for their tools and 30-day chart, or press a day to see who won it.',
+  'New Stats screen: models, records and a year of days.',
   'New tabs: yesterday, this week and this month.',
-  'Costs say when a price is missing.',
+  'Always-on-top mini board and an optional notification when someone passes you.',
+  'Settings now lists your computers, lets you sign out one, and shows local tools.',
+  'Costs mark when a price is missing.',
   'The tray icon shows your rank and today\'s tokens.',
 ];
 const RELEASES = 'https://github.com/404raishin/token-arena/releases';

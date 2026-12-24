@@ -6,9 +6,10 @@ else [ccusage](https://github.com/ccusage/ccusage) can read) and ranks the group
 by tokens, by tokens without cache, or by estimated cost.
 
 <p>
-  <img src="docs/images/app-today.png" width="32%" alt="The app on TODAY: the group's total, usage per tool, and four members ranked by tokens">
-  <img src="docs/images/app-30-days.png" width="32%" alt="The app on 30D: a bar chart of the group's days and a small one for each member">
-  <img src="docs/images/app-settings.png" width="32%" alt="The app's settings: copy an invite, add another computer, start with Windows">
+  <img src="docs/images/app-today.png" width="24%" alt="The app on TODAY: the group's total, usage per tool, and four members ranked by tokens">
+  <img src="docs/images/app-30-days.png" width="24%" alt="The app on 30D: a bar chart of the group's days and a small one for each member">
+  <img src="docs/images/app-stats.png" width="24%" alt="The app's Stats screen: models ranked by usage, records, and a year of daily activity">
+  <img src="docs/images/app-settings.png" width="24%" alt="The app's settings: copy an invite, manage your computers, mini board, notifications, and local tools">
 </p>
 
 <details>
@@ -99,9 +100,10 @@ GitHub Actions runs the tests on every push.
 | `POST /api/groups/:id/rejoin`, `/remove`, `/invite`, `/rename` | `x-create-key` header |
 | `POST /api/join` | invite code in the body |
 | `PUT /api/usage` | bearer token |
-| `POST /api/devices`, `/api/devices/reset` | bearer token |
+| `GET /api/devices`, `POST /api/devices`, `/reset`, `/sign-out` | bearer token |
 | `POST /api/devices/join` | one-time code in the body |
 | `GET /api/board/:id`, `GET /board/:id` | the random board id |
+| `GET /api/stats/:id` | the random board id |
 
 ## License
 

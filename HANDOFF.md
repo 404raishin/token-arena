@@ -1,36 +1,47 @@
 # Handoff
 
-0.4.0 is half built. **[docs/todo-0.4.0.md](docs/todo-0.4.0.md) says step by step
-what is left and how to do it.** Start there.
+0.4.0 is code-complete, tested, and ready to build and release once the owner
+gives the go-ahead.
 
 ## Done
 - Live: 0.3.1 everywhere (server https://token-arena-ashen.vercel.app, GitHub
   release `v0.3.1`, code pushed, installed on the owner's machine).
-- Local only, not pushed: 0.4.0 batch 1, finished and tested. Details of a member
-  and of a day, three more periods, missing prices, tray text, update notes and
-  progress, plain connection errors.
-- Local only: 0.4.0 batch 2, the server part (`server/src/stats.js`,
-  `GET /api/stats/{gid}`, `GET /api/devices`, `POST /api/devices/sign-out`) with
-  tests, and the window code (Stats screen, computers, tools on this computer,
-  `mini.html`).
-- In this state `npm test` passes 123 and `cargo test --lib` 29.
+- Local only, not pushed or released: 0.4.0 (batch 1 and batch 2 complete).
+  - Batch 1: member and day details, yesterday/this week/this month periods,
+    missing price `+` markers, tray hover standing, update notes and progress,
+    plain connection errors.
+  - Batch 2: server stats and per-computer sign-out (`GET /api/stats/{gid}`,
+    `GET /api/devices`, `POST /api/devices/sign-out`), Stats screen (models,
+    records, year heatmap), local tools summary, always-on-top mini board with
+    saved position and tray toggle, and opt-in overtaken Windows notification.
+- All automated tests pass: 123 unit tests (`npm test`), 16 end-to-end tests
+  (`test:e2e`), 11 desktop integration tests (`test:desktop`), and 35 Rust unit
+  tests (`cargo test --lib`).
+- All new screens were visually checked with invented data in headless Edge
+  (340px, 373px, 150% scaling, Windows high contrast mode, empty/1/50 members,
+  long model names, old server error, 1/2/5 computers, 4-row mini board) and
+  layout/edge-case issues fixed. README screenshots refreshed.
 - Confirmed by use since 0.3.1: a friend's computer and real Codex usage.
 
 ## Blocked
-- Nothing. Publishing 0.4.0 needs the owner's yes, which has not been given.
+- Publishing 0.4.0 needs the owner's yes (GitHub release, Vercel deploy, `git push`).
+- Opening the live 0.4.0 Tauri app window was skipped because it shares the
+  identifier with the owner's running app, which must not be closed unasked.
 
 ## Next
-- The Rust commands for batch 2. Until they exist the Stats button shows an error
-  and the new switches in Settings do nothing. Do not build an installer or
-  deploy from this state.
-- Then look at every new screen (none has been opened yet), run all tests, update
-  the texts, build, ask the owner.
-- Not run since batch 2 began: the end-to-end and desktop tests.
+- Owner approval to release 0.4.0 in order:
+  1. Create GitHub release `v0.4.0` with `dist/Token-Arena-0.4.0-setup.exe` AND
+     `dist/latest.json`.
+  2. Deploy server (`npx vercel@latest --prod` in `server/`).
+  3. `git push` and delete `docs/todo-0.4.0.md` once 0.4.0 is live.
+  4. Update the installed app on the owner's machine via its own update button
+     (first real test against GitHub), check the live board before/after deploy,
+     and test Windows overtaken notifications on the installed build.
 - Owner only: a backup of the signing key (see Gotchas), a code signing
   certificate, the Vercel firewall rule in README.md, npm for the CLI.
 - Not confirmed: the tray menu's Quit by a real mouse click, autostart after a
   Windows restart, a Windows proxy, macOS and Linux, a screen reader, a real
-  update from GitHub.
+  update from GitHub, real Windows toast notifications on an installed build.
 
 ## Gotchas
 - Order for every version: publish the installer AND `dist/latest.json` in one
