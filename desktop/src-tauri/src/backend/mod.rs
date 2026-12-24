@@ -175,24 +175,69 @@ pub fn standing_on(board: &serde_json::Value) -> Option<String> {
 /// Windows cuts the hover text of a tray icon at 127 characters.
 const MAX_STANDING: usize = 127;
 
+fn today_tokens(member: &serde_json::Value) -> u64 {
+    member["today"]["tokens"].as_u64().unwrap_or(0)
+}
+
+fn tidy_name(name: &str) -> String {
+    name.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn is_me(member: &serde_json::Value, me: &str) -> bool {
+    member["name"].as_str().is_some_and(|name| tidy_name(name) == tidy_name(me))
+}
+
+/// The same order as on the board: highest today's tokens first, ties by name.
+fn ahead_of(other: &serde_json::Value, mine: &serde_json::Value) -> bool {
+    let (a, b) = (today_tokens(other), today_tokens(mine));
+    a > b || (a == b && other["name"].as_str() < mine["name"].as_str())
+}
+
+/// Friends who were behind `me` on `prev` and are now ahead on `next`, by
+/// today's tokens over all tools. Both boards must be for the same `today`.
+pub fn overtaken(prev: &serde_json::Value, next: &serde_json::Value, me: &str) -> Vec<String> {
+    let (Some(day_a), Some(day_b)) = (prev["today"].as_str(), next["today"].as_str()) else {
+        return Vec::new();
+    };
+    if day_a.is_empty() || day_a != day_b {
+        return Vec::new();
+    }
+    let (Some(prev_members), Some(next_members)) = (prev["members"].as_array(), next["members"].as_array()) else {
+        return Vec::new();
+    };
+    let (Some(prev_me), Some(next_me)) = (
+        prev_members.iter().find(|m| is_me(m, me)),
+        next_members.iter().find(|m| is_me(m, me)),
+    ) else {
+        return Vec::new();
+    };
+    let mut passed: Vec<&serde_json::Value> = next_members
+        .iter()
+        .filter(|m| !is_me(m, me) && ahead_of(m, next_me))
+        .filter(|m| {
+            m["name"].as_str().is_some_and(|name| {
+                prev_members
+                    .iter()
+                    .find(|p| p["name"].as_str() == Some(name))
+                    .is_some_and(|p| !ahead_of(p, prev_me))
+            })
+        })
+        .collect();
+    passed.sort_by(|a, b| today_tokens(b).cmp(&today_tokens(a)).then_with(|| a["name"].as_str().cmp(&b["name"].as_str())));
+    passed.into_iter().filter_map(|m| m["name"].as_str().map(str::to_string)).collect()
+}
+
 /// Who is where today, over all tools. It carries the board's date, because it
 /// can stand there past midnight.
 fn standing(board: &serde_json::Value, me: &str) -> String {
     let empty = Vec::new();
     let members = board["members"].as_array().unwrap_or(&empty);
-    let tokens = |m: &serde_json::Value| m["today"]["tokens"].as_u64().unwrap_or(0);
-    let tidy = |name: &str| name.split_whitespace().collect::<Vec<_>>().join(" ");
-    let named = |m: &serde_json::Value| m["name"].as_str().is_some_and(|name| tidy(name) == tidy(me));
     let mut lines = vec![format!("Token Arena, {}", clean(board["today"].as_str().unwrap_or("?"), 10))];
-    if let Some(mine) = members.iter().find(|m| named(m)) {
-        // The same order as on the board: equal figures go by name.
-        let ahead = |m: &&serde_json::Value| {
-            tokens(m) > tokens(mine) || (tokens(m) == tokens(mine) && m["name"].as_str() < mine["name"].as_str())
-        };
-        let rank = members.iter().filter(ahead).count() + 1;
-        lines.push(format!("You: #{rank} of {}, {} tokens", members.len(), compact(tokens(mine))));
+    if let Some(mine) = members.iter().find(|m| is_me(m, me)) {
+        let rank = members.iter().filter(|m| ahead_of(m, mine)).count() + 1;
+        lines.push(format!("You: #{rank} of {}, {} tokens", members.len(), compact(today_tokens(mine))));
     }
-    lines.push(format!("Group: {} tokens", compact(members.iter().map(tokens).sum())));
+    lines.push(format!("Group: {} tokens", compact(members.iter().map(today_tokens).sum())));
     lines.join("\n").chars().take(MAX_STANDING).collect()
 }
 
@@ -351,5 +396,26 @@ mod tests {
                 LocalTool { id: "claude".into(), last: "2026-06-14".into(), tokens: 100 },
             ]
         );
+    }
+
+    #[test]
+    fn finds_friends_who_passed_me_today() {
+        let board = |today: &str, list: &[(&str, u64)]| {
+            serde_json::json!({
+                "today": today,
+                "members": list.iter().map(|(n, t)| serde_json::json!({ "name": n, "today": { "tokens": t } })).collect::<Vec<_>>(),
+            })
+        };
+        let prev = board("2026-06-15", &[("amy", 500), ("bob", 200), ("sam", 100), ("zoe", 200)]);
+        // amy was already ahead; sam and zoe passed bob (zoe was behind on tie-break); new_kid was not on prev.
+        let next = board("2026-06-15", &[("amy", 600), ("bob", 200), ("sam", 400), ("zoe", 250), ("new_kid", 900)]);
+        assert_eq!(overtaken(&prev, &next, " bob "), vec!["sam", "zoe"]);
+        // Equal tie-break: "carol" > "bob" so carol is still behind at 200; "dan" was behind at 100, now ahead at 201.
+        let prev2 = board("2026-06-15", &[("bob", 200), ("carol", 100), ("dan", 100)]);
+        let next2 = board("2026-06-15", &[("bob", 200), ("carol", 200), ("dan", 201)]);
+        assert_eq!(overtaken(&prev2, &next2, "bob"), vec!["dan"]);
+        // Different day -> never compares.
+        let tomorrow = board("2026-06-16", &[("bob", 0), ("sam", 500)]);
+        assert!(overtaken(&prev, &tomorrow, "bob").is_empty());
     }
 }

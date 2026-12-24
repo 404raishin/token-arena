@@ -2,6 +2,7 @@
 //! token or the invite code.
 pub mod backend;
 mod mini;
+mod notify;
 mod update;
 
 use backend::log;
@@ -44,6 +45,7 @@ struct App {
     status: Mutex<Status>,
     mini_move: Mutex<mini::PendingMove>,
     mini_item: Mutex<Option<CheckMenuItem<Wry>>>,
+    overtake: Mutex<notify::Tracker>,
 }
 
 #[derive(Serialize)]
@@ -157,6 +159,7 @@ fn main_visible(app: &AppHandle) -> bool {
 fn on_board(app: &AppHandle, board: &serde_json::Value) {
     show_standing(app, backend::standing_on(board));
     let _ = app.emit("board", board);
+    notify::check(app, board);
 }
 
 /// Reads the board for the tray text and mini board after an upload. The main
@@ -291,6 +294,7 @@ fn state(app: AppHandle) -> Result<View, String> {
 #[tauri::command(async)]
 fn join(app: AppHandle, link: String, name: String, autostart: bool) -> Result<View, String> {
     logged("join", backend::join(&link, &name))?;
+    notify::reset(&app);
     // Joining worked, so a refused startup entry is not an error.
     let _ = change_autostart(&app, autostart);
     if mini::is_enabled(&app) {
@@ -309,6 +313,7 @@ fn join_again(app: AppHandle) -> Result<(), String> {
     }
     logged("leaving the group", backend::config::set_aside())?;
     *state.status.lock().unwrap() = Status::default();
+    notify::reset(&app);
     mini::close(&app);
     show_standing(&app, None);
     Ok(())
@@ -399,6 +404,13 @@ fn set_mini(app: AppHandle, enabled: bool) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
+fn set_notify(app: AppHandle, enabled: bool) -> Result<(), String> {
+    mini::write_marker(&app, "notify", enabled, Some(""))?;
+    let _ = app.emit("state", ());
+    Ok(())
+}
+
+#[tauri::command(async)]
 fn open_main(app: AppHandle) {
     show(&app);
 }
@@ -459,6 +471,7 @@ pub fn run() {
             Some(vec!["--hidden"]),
         ))
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(App::default())
@@ -482,6 +495,7 @@ pub fn run() {
             open_log,
             set_autostart,
             set_mini,
+            set_notify,
             open_main,
             update::update
         ])
